@@ -32,7 +32,7 @@ Run `make package` from the repository to copy the game to `dist/` and create `a
 
 ## Publish and share
 
-Push to `main` to build and publish the game automatically with GitHub Actions. [Play Airport Ops on GitHub Pages](https://jeremyleenz.github.io/AirportSim/)
+GitHub Actions publishes two builds to GitHub Pages. Push to `main` to update the live game or to `codex/terminal-layout-planner` to update the layout preview. The preview uses its own browser save slot. [Play Airport Ops](https://jeremyleenz.github.io/AirportSim/) · [Play the layout preview](https://jeremyleenz.github.io/AirportSim/preview/)
 
 For manual deployments, serve the contents of `dist/` from a static web host.
 

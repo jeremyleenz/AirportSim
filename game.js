@@ -7,7 +7,8 @@
   const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
   const startingCash = 60000;
   const startingAircraft = [{gate: 0, aircraft: {airline: 0}}];
-  const progressKey = "airport-ops-opening-v1";
+  const saveNamespace = document.documentElement.dataset.saveNamespace;
+  const progressKey = "airport-ops-opening-v1" + (saveNamespace ? "-" + saveNamespace : "");
   const autosaveInterval = 10;
   const baseOperatingRate = 8;
   const staffingRates = {checkIn: 10, security: 15};
