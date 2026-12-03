@@ -1,6 +1,6 @@
 "use strict";
 
-function createAirport(layout) {
+function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {Mesh} = world;
   const {runwayZ, taxiwayZ, standZ, apronLeft, apronRight} = layout.airfield;
   const gates = layout.gates.map(({id, x}) => ({id, name: id, x, z: standZ}));
@@ -27,12 +27,16 @@ function createAirport(layout) {
   const exitRight = exitX + exitWidth / 2;
   const roadsidePlanters = [-36.7, -33, -24, -7, 5, buildingRight - 1.8];
   const {sortingZ: sortingBeltZ, beltDescent: [descentStartZ, descentEndZ], transfer: baggageTransfer, ...checkIn} = layout.checkIn;
-  const checkInQueue = {...checkIn, banks: checkIn.banks.map(({id, x, deskOffsets}) =>
-    ({id, x, desks: deskOffsets.map(offset => x + offset)}))};
-  const checkInDesks = checkInQueue.banks.flatMap(({desks}) => desks);
-  const sortingBeltY = floor + .39;
+  const checkInQueue = {...checkIn, banks: checkIn.banks.map(({id, x, deskOffsets, front = checkIn.front, deskZ = checkIn.deskZ}) =>
+    ({id, x, front, deskZ, desks: deskOffsets.map(offset => x + offset)}))};
+  const checkInDesks = checkInQueue.banks.flatMap(({id, desks, deskZ}) => desks.map(x => ({id, x, z: deskZ})));
   const securityBelt = {...layout.security.belt, surfaceY: floor + layout.security.belt.surfaceHeight};
   const securityQueue = {...layout.security, belt: securityBelt};
+  const firstDesk = checkInDesks.reduce((leftmost, desk) => desk.x < leftmost.x ? desk : leftmost);
+  const sorterUnderfloor = !legacySortingBelt && securityQueue.banks.some(({x}) => x > firstDesk.x);
+  const sortingBeltY = floor + (sorterUnderfloor ? -.53 : .39);
+  const sortingBeltTail = [[baggageTransfer[0], sortingBeltY, sortingBeltZ],
+    [baggageTransfer[0], sortingBeltY, descentStartZ], [baggageTransfer[0], baggageTransfer[1], descentEndZ], baggageTransfer];
   const baggageColors = ["#c96445", "#376582", "#cf9d45", "#586a52"];
   const cargoHatchZ = 4.2;
   const cargoSillY = 1.23;
@@ -78,8 +82,7 @@ function createAirport(layout) {
     claimSeats, claimStanding,
     label: claimLabel ?? [(claimRoom.left + claimRoom.right) / 2, 1.1, (claimRoom.back + claimRoom.front) / 2]
   };
-  const queueRows = 9;
-  const queueSpacing = .47;
+  const {queueRows, queueSpacing} = airportLayouts;
   const loungeBenches = [-7.32, 1.28, 4.17, 7.06];
   const toiletBowlOffset = .76;
   const toiletSeatHeight = .30;
@@ -123,10 +126,17 @@ function createAirport(layout) {
       [x - 3.35, 1.45, 3.3], [x - 1.05, 1.45, 1.2], [x - .60, 1.45, 1.2]];
   }
 
-  function luggageFromDesk(x) {
-    return [[x - .22, floor + .754, checkInQueue.deskZ], [x - .22, sortingBeltY, sortingBeltZ],
-      [baggageTransfer[0], sortingBeltY, sortingBeltZ], [baggageTransfer[0], sortingBeltY, descentStartZ],
-      [baggageTransfer[0], baggageTransfer[1], descentEndZ], baggageTransfer];
+  function deskBeltFeed(x, z) {
+    const beltX = x - .22;
+    const from = [beltX, floor + .754, z];
+    const merge = [beltX, sortingBeltY, sortingBeltZ];
+    if (!sorterUnderfloor) return [from, merge];
+    const chuteZ = securityQueue.checkpointZ + .29;
+    return [from, [beltX, floor + .16, chuteZ], [beltX, sortingBeltY, chuteZ], merge];
+  }
+
+  function luggageFromDesk(x, z = checkInQueue.deskZ) {
+    return [...deskBeltFeed(x, z), ...sortingBeltTail];
   }
 
   function luggageToAircraft(gate) {
@@ -339,10 +349,10 @@ function createAirport(layout) {
 
   function securityCheckpoint(mesh) {
     const {banks, checkpointZ, portalOffsetX, portalWidth} = securityQueue;
-    const {offsetX, surfaceY, entryZ, exitZ} = securityBelt;
-    const beltLength = entryZ - exitZ + .57;
-    const beltZ = (entryZ + exitZ) / 2;
-    const partition = (left, right) => securityPartition(mesh, (left + right) / 2, checkpointZ, right - left, true);
+    const {offsetX} = securityBelt;
+    const partition = (left, right) => {
+      if (right > left) securityPartition(mesh, (left + right) / 2, checkpointZ, right - left, true);
+    };
     let left = cafeBoundaryX;
     for (const {x} of banks.slice().sort((a, b) => a.x - b.x)) {
       const portalX = x + portalOffsetX;
@@ -351,34 +361,60 @@ function createAirport(layout) {
       const beltX = x + offsetX;
       partition(left, beltX - .56);
       partition(beltX + .56, leftPost);
-      left = rightPost;
-
-      mesh.box(beltX, floor, beltZ, .95, surfaceY - floor - .055, beltLength, "#667e7d");
-      mesh.box(beltX, surfaceY - .055, beltZ, .76, .055, beltLength, "#3e5356");
-      for (let z = exitZ - .15; z <= entryZ + .15; z += .2) {
-        mesh.rect(beltX, surfaceY + .003, z, .71, .025, "#627b7c");
-      }
-      for (const side of [-1, 1]) {
-        mesh.box(beltX + side * .49, floor, checkpointZ, .14, 1.15, .98, "#7f9993");
-      }
-      mesh.box(beltX, surfaceY, checkpointZ, .84, .53, .54, ink);
-      mesh.box(beltX, floor + 1.07, checkpointZ, 1.12, .09, .98, "#7f9993");
-      mesh.box(beltX, floor + 1.14, checkpointZ, 1.16, .10, .98, "#dfe9e0");
-      mesh.box(beltX + .53, floor + .82, checkpointZ + .23, .027, .16, .25, ink);
-      for (const edge of [leftPost, rightPost]) {
-        mesh.box(edge, floor, checkpointZ, .14, 1.62, .34, "#dfe9e0");
-        mesh.box(edge, floor, checkpointZ, .17, .19, .37, frame);
-      }
-      mesh.box(portalX, floor + 1.54, checkpointZ, portalWidth + .19, .20, .38, "#dfe9e0");
-      mesh.box(portalX, floor + 1.60, checkpointZ + .194, portalWidth * .63, .08, .025, teal);
-      mesh.rect(portalX, floor + .026, checkpointZ, portalWidth, 1.2, "#97b8ac");
-      queue(mesh, x, securityQueue);
+      left = Math.max(left, rightPost);
     }
     partition(left, securityEndX ?? terminalRight);
     if (securityEndX !== undefined && securityEndX !== claimInsetX && restrooms?.lobbyEntryZ === undefined) {
       securityPartition(mesh, securityEndX, (checkpointZ + terminalFrontZ) / 2, terminalFrontZ - checkpointZ, false);
     }
     securityPartition(mesh, cafeBoundaryX, (checkpointZ + terminalFrontZ) / 2, terminalFrontZ - checkpointZ, false);
+  }
+
+  function screeningLane(mesh, x) {
+    const {checkpointZ, portalOffsetX, portalWidth} = securityQueue;
+    const {offsetX, surfaceY, entryZ, exitZ} = securityBelt;
+    const beltLength = entryZ - exitZ + .57;
+    const beltZ = (entryZ + exitZ) / 2;
+    const portalX = x + portalOffsetX;
+    const leftPost = portalX - portalWidth / 2;
+    const rightPost = portalX + portalWidth / 2;
+    const beltX = x + offsetX;
+    mesh.box(beltX, floor, beltZ, .95, surfaceY - floor - .055, beltLength, "#667e7d");
+    mesh.box(beltX, surfaceY - .055, beltZ, .76, .055, beltLength, "#3e5356");
+    for (let z = exitZ - .15; z <= entryZ + .15; z += .2) {
+      mesh.rect(beltX, surfaceY + .003, z, .71, .025, "#627b7c");
+    }
+    for (const side of [-1, 1]) {
+      mesh.box(beltX + side * .49, floor, checkpointZ, .14, 1.15, .98, "#7f9993");
+    }
+    mesh.box(beltX, surfaceY, checkpointZ, .84, .53, .54, ink);
+    mesh.box(beltX, floor + 1.07, checkpointZ, 1.12, .09, .98, "#7f9993");
+    mesh.box(beltX, floor + 1.14, checkpointZ, 1.16, .10, .98, "#dfe9e0");
+    mesh.box(beltX + .53, floor + .82, checkpointZ + .23, .027, .16, .25, ink);
+    for (const edge of [leftPost, rightPost]) {
+      mesh.box(edge, floor, checkpointZ, .14, 1.62, .34, "#dfe9e0");
+      mesh.box(edge, floor, checkpointZ, .17, .19, .37, frame);
+    }
+    mesh.box(portalX, floor + 1.54, checkpointZ, portalWidth + .19, .20, .38, "#dfe9e0");
+    mesh.box(portalX, floor + 1.60, checkpointZ + .194, portalWidth * .63, .08, .025, teal);
+    mesh.rect(portalX, floor + .026, checkpointZ, portalWidth, 1.2, "#97b8ac");
+  }
+
+  function stationScene() {
+    let deskIndex = 0;
+    const desks = checkInQueue.banks.map(({id, x, front, desks, deskZ}) => {
+      const mesh = new Mesh();
+      for (const deskX of desks) desk(mesh, deskX, deskZ, deskIndex++ % 2 ? "#87a5a2" : "#6c9b91");
+      queue(mesh, x, {front, width: checkInQueue.width});
+      return {mesh, stationId: id, stationEquipment: true};
+    });
+    const lanes = securityQueue.banks.map(({id, x}) => {
+      const mesh = new Mesh();
+      screeningLane(mesh, x);
+      queue(mesh, x, securityQueue);
+      return {mesh, stationId: id, stationEquipment: true};
+    });
+    return [...desks, ...lanes];
   }
 
   function terminalSideWall(mesh, x, endZ, doors) {
@@ -477,18 +513,17 @@ function createAirport(layout) {
       }
     }
     planter(mesh, -15.8, floor, 26.1, 1.3);
-    const queueMat = ({banks, width}, endZ, extra, color) => {
-      const positions = banks.map(({x}) => x);
-      const left = Math.min(...positions) - width / 2 - extra;
-      const right = Math.max(...positions) + width / 2 + extra;
-      mesh.rect((left + right) / 2, floor + .022, (checkpointZ + endZ) / 2, right - left, endZ - checkpointZ, color);
+    const queueMat = (group, color) => {
+      for (const {x, front = group.front, deskZ} of group.banks) {
+        const start = (deskZ ?? checkpointZ) - .32;
+        const end = front + (queueRows - 1) * queueSpacing + .24;
+        mesh.rect(x, floor + .022, (start + end) / 2, group.width + .34, end - start, color);
+      }
     };
-    queueMat(securityQueue, 27.25, .65, "#cbd8d1");
+    queueMat(securityQueue, "#cbd8d1");
     securityCheckpoint(mesh);
 
-    queueMat(checkInQueue, 26.75, .6, "#d4d9ce");
-    checkInDesks.forEach((x, index) => desk(mesh, x, checkInQueue.deskZ, index % 2 ? "#87a5a2" : "#6c9b91"));
-    for (const {x} of checkInQueue.banks) queue(mesh, x, checkInQueue);
+    queueMat(checkInQueue, "#d4d9ce");
     for (const x of [-34.5, -12.8]) planter(mesh, x, floor, 26.95, 1.3);
     if (claimInsetX === undefined) planter(mesh, terminalRight - .6, floor, 28.25, 1.1);
     planter(mesh, terminalRight - 1.15, floor, restrooms ? terminalBackZ + .8 : 15.35, 1.2);
@@ -644,9 +679,9 @@ function createAirport(layout) {
     return mesh;
   }
 
-  function baggageBelt() {
+  function baggageBeltScene() {
     const mesh = new Mesh();
-    const drawBelt = (from, to) => {
+    const drawBelt = (mesh, from, to) => {
       const [x, y, z] = from;
       const [nextX, nextY, nextZ] = to;
       const length = Math.hypot(nextX - x, nextZ - z);
@@ -659,19 +694,34 @@ function createAirport(layout) {
       mesh.face([a, d, below(d), below(a)], "#acb8ae");
       mesh.face([b, below(b), below(c), c], "#acb8ae");
     };
-    const main = luggageFromDesk(Math.min(...checkInDesks));
-    for (let i = 2; i < main.length; i++) drawBelt(main[i - 1], main[i]);
-    for (const x of checkInDesks) {
-      const [deskTop, merge] = luggageFromDesk(x);
-      drawBelt(deskTop, merge);
-      mesh.box(merge[0], floor, merge[2], .23, .36, .4, "#9cab9e");
+    const start = deskBeltFeed(firstDesk.x, firstDesk.z).at(-1);
+    const main = [start, ...sortingBeltTail];
+    for (let i = 1; i < main.length; i++) drawBelt(mesh, main[i - 1], main[i]);
+    if (sorterUnderfloor) {
+      const [fromX, , z] = start;
+      const [endX] = sortingBeltTail[0];
+      // Flush access panels show the sorter without crossing the walking surface with a raised belt.
+      mesh.line([fromX, z], [endX, z], .52, floor + .029, "#a5b6aa");
+      for (let x = fromX + .46; x < endX; x += .92) mesh.rect(x, floor + .033, z, .035, .52, "#778d86");
     }
+    const feeds = checkInDesks.map(({id, x, z}) => {
+      const [deskTop, outlet] = deskBeltFeed(x, z);
+      const feed = new Mesh();
+      drawBelt(feed, deskTop, outlet);
+      if (sorterUnderfloor) {
+        feed.box(outlet[0], floor, outlet[2], .64, .15, .38, "#667b7a");
+        feed.rect(outlet[0], floor + .153, outlet[2], .48, .26, "#34494b");
+      } else {
+        feed.box(outlet[0], floor, outlet[2], .23, .36, .4, "#9cab9e");
+      }
+      return {mesh: feed, stationId: id};
+    });
     for (const z of [descentStartZ, (descentStartZ + descentEndZ) / 2, descentEndZ]) {
       const progress = (descentStartZ - z) / (descentStartZ - descentEndZ);
       const y = sortingBeltY + (baggageTransfer[1] - sortingBeltY) * progress;
       mesh.box(baggageTransfer[0], .04, z, .36, y - .13, .37, "#9cab9e");
     }
-    return mesh;
+    return [{mesh}, ...feeds];
   }
 
   function suitcase(color) {
@@ -1013,9 +1063,10 @@ function createAirport(layout) {
     return [
       {mesh: ground(), castShadow: false},
       {mesh: terminal()},
+      ...stationScene(),
       {mesh: baggageClaimHall()},
       {mesh: details()},
-      {mesh: baggageBelt()},
+      ...baggageBeltScene(),
       ...baggageClaim.carousels.map(carousel => ({mesh: baggageCarousel(carousel), facilityId: carousel.id})),
       ...(restrooms ? [{mesh: drawRestrooms(), x: restrooms.x, z: restrooms.frontZ,
         angle: restrooms.direction === -1 ? Math.PI : 0, facilityId: restrooms.id}] : [])

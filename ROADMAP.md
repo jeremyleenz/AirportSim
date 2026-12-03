@@ -40,11 +40,13 @@ Tomorrow’s schedule shows the next day’s base pattern and active routes. Pla
 
 ## 5. Add airport layout customisation
 
-Give players a planning mode between shifts to place new facilities and relocate existing ones. Gates, check-in counters, security lanes, baggage carousels, seating, shops, and other amenities all use the same planning mode. Apply the same principle to larger facilities, including terminals and runways, as they become available.
+The first release adds free placement between shifts. Players pick up a desk or lane with its queue on the 3D map and set it down in a compatible spot anywhere along the screening wall. Players can draft several moves, undo them, and apply valid layouts for free. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path. Queues and passengers use the new positions on the next shift.
+
+Extend planning mode to place new facilities and relocate more of the airport, including gates, baggage carousels, seating, shops, and other amenities. Bring terminal and runway placement into the same mode as those expansions become available.
 
 Let players draft several changes together and check that the resulting layout works before they apply it. Gates need a passenger route and access to the taxiway. Check-in and security need queue space and a route from the public terminal through screening to the gates. Carousels need passenger access and a baggage handling connection. Explain which connection or space a placement needs when it cannot be used.
 
-Show the cost and affected passenger routes before players apply a change. Let them undo moves so they can try different placements and recover from an accidental tap on mobile. Show the consequences during the next shift, such as shorter walks to gates or less congestion around check-in.
+Show the cost before players apply a change. Let them undo moves so they can try different placements and recover from an accidental tap on mobile. Let players see the effects during the next shift, such as shorter walks to gates or less congestion around check-in.
 
 Extend the browser save to cover every facility the player can place or move. Save the facility positions and updated treasury when the player applies the layout, and restore that layout on reopening.
 

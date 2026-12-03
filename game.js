@@ -202,7 +202,7 @@
       else if (object instanceof Map) nodes.push(["map", Array.from(object, ([key, value]) => [encode(key), encode(value)])]);
       else nodes.push(["object", Object.entries(object).map(([key, value]) => [key, encode(value)])]);
     }
-    return {version: 1, layoutRevision: gateLayoutRevision, nodes};
+    return {version: 1, layoutRevision: gateLayoutRevision, legacySortingBelt, nodes};
   }
 
   function decodeShift(saved, day, openingCash, completed = false) {
@@ -244,7 +244,7 @@
       // Completed saves can include bags still on a carousel if they were saved before claims had to finish.
       if (completed ? !state.paused || !flightsResolved(state)
         : state.closedAtCurfew || state.now === curfewAt || readyToFinishShift(state)) return null;
-      return {state, flow, layoutRevision: saved.layoutRevision ?? 1};
+      return {state, flow, layoutRevision: saved.layoutRevision ?? 1, legacySortingBelt: saved.legacySortingBelt !== false};
     } catch {
       return null;
     }
@@ -268,7 +268,8 @@
       : saved.contractActive === true ? ["canberra"] : [];
     const satisfactionHistory = Array.isArray(saved.satisfactionHistory)
       ? saved.satisfactionHistory.filter(score => Number.isInteger(score) && score >= 0 && score <= 100).slice(-satisfactionWindow) : [];
-    return {day, cash, seed, overnightAircraft, upgrades: purchased, contracts, satisfactionHistory};
+    const placements = airportLayouts.readPlacements(purchased, saved.placements);
+    return {day, cash, seed, overnightAircraft, upgrades: purchased, placements, contracts, satisfactionHistory};
   }
 
   let savedOpeningText = null;
@@ -289,9 +290,9 @@
     }
   }
 
-  function encodeOpening({day, cash, seed, overnightAircraft, upgrades, contracts = [], satisfactionHistory = []}) {
+  function encodeOpening({day, cash, seed, overnightAircraft, upgrades, placements, contracts = [], satisfactionHistory = []}) {
     const parked = overnightAircraft.map(({gate, aircraft}) => ({gate: gates[gate].name, airline: airlines[aircraft.airline].code}));
-    return {day, cash, seed, parked, upgrades, contracts, satisfactionHistory};
+    return {day, cash, seed, parked, upgrades, placements, contracts, satisfactionHistory};
   }
 
   function saveOpening(opening, activeShift, completed) {
@@ -318,7 +319,10 @@
   // Passengers and bags in a saved shift may already be walking routes through the original A03 layout.
   const {currentGateLayoutRevision} = airportLayouts;
   let gateLayoutRevision = purchasedUpgrades.gate && restoredShift ? restoredShift.layoutRevision : currentGateLayoutRevision;
-  let airport = createAirport(airportLayouts.withUpgrades(purchasedUpgrades, {gateLayoutRevision}));
+  // Bags already in transit keep the belt geometry used by their saved routes until the shift ends.
+  let legacySortingBelt = restoredShift?.legacySortingBelt ?? false;
+  let airport = createAirport(airportLayouts.withUpgrades(purchasedUpgrades, {gateLayoutRevision, placements: opening.placements}),
+    {legacySortingBelt});
   let passengerFlow = createPassengerFlow(airport);
   let baggage = createBaggage(airport, baggageCreditGraceMinutes * secondsPerMinute);
   let gates = airport.gates;
@@ -1243,6 +1247,11 @@
     return passengerSatisfaction(state.results.filter(({takeoff}) => takeoff !== null).length);
   }
 
+  function averageScreenedWalk() {
+    const {distance, passengers} = flow.screenedWalk ?? {};
+    return passengers ? Math.round(distance / passengers) + " m" : "";
+  }
+
   function averageSatisfaction(scores) {
     return scores.reduce((sum, score) => sum + score, 0) / scores.length;
   }
@@ -1328,6 +1337,7 @@
       $("#landside-count").textContent = occupancy.landside.length;
       $("#security-count").textContent = occupancy.security.length - occupancy.processing.security;
       $("#security-processing").textContent = occupancy.processing.security;
+      $("#screened-walk").textContent = averageScreenedWalk() || "—";
       $("#concourse-count").textContent = occupancy.concourse.length;
       $("#shared-seats-count").textContent = occupancy.sharedSeats.length;
       $("#cafe-count").textContent = occupancy.cafe.length;
@@ -1651,7 +1661,7 @@
     refreshOccupancy();
     const satisfactionHistory = [...currentOpening.satisfactionHistory, closingSatisfaction()].slice(-satisfactionWindow);
     nextOpening = {day: state.day + 1, cash: treasuryBalance(), seed: newShiftSeed(), overnightAircraft: parkedAircraft(),
-      upgrades: purchasedUpgrades, contracts: currentOpening.contracts, satisfactionHistory};
+      upgrades: purchasedUpgrades, placements: currentOpening.placements, contracts: currentOpening.contracts, satisfactionHistory};
     mapAction = null;
     state.paused = true;
     openingSaved = saveBetweenShifts(nextOpening);
@@ -1694,9 +1704,9 @@
         const overnight = isOvernightArrival(flight);
         flight.stage = overnight ? "overnight" : "parked";
         announce(flight.id + (overnight ? " parked overnight at " : " finished deplaning at ") + gates[flight.gate].name + ".");
-      }, person => {
+      }, (person, deskZ) => {
         const flight = state.flights.find(item => item.id === person.flightId);
-        baggage.checkedIn(state.luggage, flight, person, state.now);
+        baggage.checkedIn(state.luggage, flight, person, state.now, deskZ);
       });
     occupancyDirty ||= changed;
     baggage.advance(state.luggage, state.now, simDelta);
@@ -1846,6 +1856,8 @@
     profitValue.toggleAttribute("data-loss", profit < 0);
     $("#report-delays").innerHTML = stat("Total departure delay", state.delayMinutes + " min") +
       stat("Final passenger satisfaction", nextOpening.satisfactionHistory.at(-1) + "%");
+    const walk = averageScreenedWalk();
+    if (walk) $("#report-delays").innerHTML += stat("Avg. walk from entrance through security", walk);
     const overnightArrivals = state.flights.filter(isOvernightArrival);
     const arrivalSummary = $("#report-overnight-arrivals");
     arrivalSummary.hidden = overnightArrivals.length === 0;
@@ -1886,6 +1898,47 @@
     if (!report.open) report.showModal();
   }
 
+  const canvas = $("#scene");
+  const plannerPanel = $("#terminal-planner");
+  const terminalPlanner = createTerminalPlanner(plannerPanel, canvas, renderer, placements => {
+    if (!nextOpening) return false;
+    const opening = {...nextOpening, placements};
+    if (!saveBetweenShifts(opening)) return false;
+    nextOpening = opening;
+    openingSaved = true;
+    return true;
+  }, () => { requestDraw = true; });
+  let plannerOpener, previousMapView;
+  function closePlanner() {
+    terminalPlanner.close();
+    game.removeAttribute("data-layout-mode");
+    Object.assign(renderer.view, previousMapView.camera);
+    showMobileView(previousMapView.mobile);
+    $("#reset-view").setAttribute("aria-label", "Fit airport in view");
+    if (report.contains(plannerOpener)) showShiftReport();
+    plannerOpener.focus({preventScroll: true});
+  }
+  $("#close-planner").addEventListener("click", closePlanner);
+  for (const id of ["#view-planner", "#report-planner"]) {
+    const button = $(id);
+    button.disabled = !renderer;
+    if (!renderer) button.title = "The 3D map needs WebGL";
+    button.addEventListener("click", event => {
+      if (!nextOpening || !plannerPanel.hidden || !renderer) return;
+      plannerOpener = event.currentTarget;
+      const {x, y, zoom} = renderer.view;
+      previousMapView = {camera: {x, y, zoom}, mobile: game.dataset.mobileView};
+      game.setAttribute("data-layout-mode", "");
+      canvas.removeAttribute("data-aircraft-hover");
+      if (report.open) report.close();
+      showMobileView("map");
+      terminalPlanner.load(nextOpening, formatDay(nextOpening.day));
+      $("#reset-view").setAttribute("aria-label", "Fit terminal in view");
+      fit();
+      $("#planner-title").focus({preventScroll: true});
+    });
+  }
+
   const upgradeShop = $("#upgrade-shop");
   const upgradeDismiss = $("#close-upgrades");
   const openUpgradeDialog = registerPlanningDialog(upgradeShop, upgradeDismiss);
@@ -1902,12 +1955,12 @@
     }
   }
 
-  function previewUpgrade(site) {
+  function previewUpgrade({upgrades, placements}) {
     if (previewCanvas.hidden) return;
     try {
       previewRenderer ??= world.createRenderer(previewCanvas);
       previewRenderer.view.zoom = upgradeType === "gate" ? 2.25 : 5;
-      const layout = airportLayouts.withUpgrades({...nextOpening.upgrades, [upgradeType]: site.id});
+      const layout = airportLayouts.withUpgrades(upgrades, {placements});
       const preview = createAirport(layout);
       let x, z, width, depth;
       if (upgradeType === "gate") {
@@ -1922,10 +1975,11 @@
         width = right - left + 2;
         depth = 2.05;
       } else {
-        const bank = preview.terminalPaths[upgradeType];
-        x = bank.banks.at(-1).x;
-        z = upgradeType === "security" ? bank.checkpointZ : bank.deskZ;
-        width = bank.width + .15;
+        const group = preview.terminalPaths[upgradeType];
+        const bank = group.banks.at(-1);
+        x = bank.x;
+        z = upgradeType === "security" ? group.checkpointZ : bank.deskZ;
+        width = group.width + .15;
         depth = upgradeType === "security" ? 4.2 : 1.26;
       }
       const height = upgradeType === "gate" ? .052 : floor + .052;
@@ -1960,14 +2014,19 @@
       return;
     }
     const {name, price, site} = upgradeOffers[upgradeType];
+    const plan = prepareUpgrade(upgradeType);
+    const customSite = nextOpening.placements && Object.hasOwn(airportLayouts.planningAreas, upgradeType);
     $("#upgrade-name").textContent = name;
-    $("#upgrade-location").textContent = site.name;
+    $("#upgrade-location").textContent = customSite ? "Available space in your terminal layout" : site.name;
     const shortfall = price - nextOpening.cash;
     purchaseUpgrade.textContent = "Buy for " + currency.format(price);
-    upgradeNote.textContent = site.note ?? "";
+    upgradeNote.textContent = customSite ? "You can move the new facility in Terminal layout after purchase." : site.note ?? "";
     paintPlanningLock(purchaseUpgrade, $("#upgrade-lock-reason"),
-      shortfall > 0 ? "You need " + currency.format(shortfall) + " more to buy this upgrade." : "");
-    previewUpgrade(site);
+      !plan ? "Make room for another queue in Terminal layout before purchasing."
+        : shortfall > 0 ? "You need " + currency.format(shortfall) + " more to buy this upgrade." : "");
+    previewCanvas.hidden = !plan;
+    previewObjects = null;
+    if (plan) previewUpgrade(plan);
   }
 
   function paintPlanningLock(button, reason, message) {
@@ -1976,11 +2035,19 @@
     reason.textContent = message;
   }
 
+  function prepareUpgrade(type) {
+    const upgrades = {...nextOpening.upgrades, [type]: upgradeOffers[type].site.id};
+    const placements = airportLayouts.placementsForUpgrade(upgrades, nextOpening.placements, type);
+    return placements === null ? null : {upgrades, placements};
+  }
+
   function buyUpgrade(type) {
     if (!nextOpening || !Object.hasOwn(upgradeOffers, type) || nextOpening.upgrades[type]) return false;
-    const {price, site} = upgradeOffers[type];
+    const {price} = upgradeOffers[type];
     if (nextOpening.cash < price) return false;
-    const opening = {...nextOpening, cash: nextOpening.cash - price, upgrades: {...nextOpening.upgrades, [type]: site.id}};
+    const plan = prepareUpgrade(type);
+    if (!plan) return false;
+    const opening = {...nextOpening, ...plan, cash: nextOpening.cash - price};
     if (!saveBetweenShifts(opening)) return false;
     nextOpening = opening;
     openingSaved = true;
@@ -2266,6 +2333,10 @@
 
   function draw() {
     if (!renderer || (mobileLayout.matches && game.dataset.mobileView === "operations")) return;
+    if (!plannerPanel.hidden) {
+      terminalPlanner.draw();
+      return;
+    }
     const holding = flightAtHoldingPoint();
     const aircraft = state.flights.filter(flight => !isArriving(flight) || flight.stage === "inbound" || flight === holding)
       .map(flight => ({mesh: planes[flight.aircraft.airline], ...aircraftPosition(flight), flightId: flight.id, flight}));
@@ -2285,7 +2356,8 @@
     }
     for (const type of Object.keys(counterMarkers)) {
       for (const bank of flow[type]) {
-        moving.push({mesh: counterMarkers[type][bank.status], x: bank.x, castShadow: bank.status === "closed"});
+        moving.push({mesh: counterMarkers[type][bank.status], x: bank.x,
+          z: bank.front - airport.terminalPaths[type].front, castShadow: bank.status === "closed"});
       }
     }
     const gate = gates[selectedGate()];
@@ -2342,15 +2414,18 @@
   $("#close-report").addEventListener("click", () => report.close());
   function beginNextDay() {
     if (!nextOpening) return;
-    const {day, cash, seed, overnightAircraft, upgrades, contracts} = nextOpening;
+    const {day, cash, seed, overnightAircraft, upgrades, placements, contracts} = nextOpening;
+    const layoutChanged = purchasedUpgrades !== upgrades || currentOpening.placements !== placements ||
+      gateLayoutRevision !== currentGateLayoutRevision || legacySortingBelt;
     openingSaved = saveOpening(nextOpening);
     completedCheckpoint = undefined;
     currentOpening = nextOpening;
     nextOpening = null;
-    if (purchasedUpgrades !== upgrades || gateLayoutRevision !== currentGateLayoutRevision) {
+    if (layoutChanged) {
       purchasedUpgrades = upgrades;
       gateLayoutRevision = currentGateLayoutRevision;
-      airport = createAirport(airportLayouts.withUpgrades(purchasedUpgrades));
+      legacySortingBelt = false;
+      airport = createAirport(airportLayouts.withUpgrades(purchasedUpgrades, {placements}));
       if (gates.length !== airport.gates.length) {
         gates = airport.gates;
         outboundRoutes = gates.map(outboundRoute);
@@ -2390,7 +2465,7 @@
   startNextDay.addEventListener("click", beginNextDay);
   $("#continue-shift").addEventListener("click", beginNextDay);
   report.addEventListener("close", () => {
-    if (!shiftComplete() || report.open || upgradeShop.open || contractDialog.open || tomorrowDialog.open) return;
+    if (!shiftComplete() || report.open || !plannerPanel.hidden || upgradeShop.open || contractDialog.open || tomorrowDialog.open) return;
     if (mobileLayout.matches) showMobileView("operations");
     $("#view-report").focus();
   });
@@ -2440,19 +2515,20 @@
     requestDraw = true;
   }
   function maxMapZoom() {
+    if (!plannerPanel.hidden) return 11;
     return mobileLayout.matches ? 5.2 : 2.7;
   }
   function mapFitZoom() {
     return mobileLayout.matches && window.innerHeight > window.innerWidth ? 1.82 : 1;
   }
   function fit() {
-    if (renderer) Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
+    if (!plannerPanel.hidden) terminalPlanner.fit();
+    else if (renderer) Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
     requestDraw = true;
   }
   $("#zoom-in").addEventListener("click", () => zoom(1.22));
   $("#zoom-out").addEventListener("click", () => zoom(1 / 1.22));
   $("#reset-view").addEventListener("click", fit);
-  const canvas = $("#scene");
   if (renderer) {
     const pointers = new Map();
     const dragThreshold = 6;
@@ -2479,6 +2555,7 @@
       const range = Math.max(1.5, view.zoom * .55);
       view.x = Math.max(-view.width * range, Math.min(view.width * range, view.x + dx));
       view.y = Math.max(-view.height * range, Math.min(view.height * range, view.y + dy));
+      if (!plannerPanel.hidden) terminalPlanner.hover(null);
       requestDraw = true;
     }
 
@@ -2493,7 +2570,8 @@
         (pointers.size && (!touch || !pointers.values().next().value.touch))) return;
       const point = {...mapPoint(event), touch};
       pointers.set(event.pointerId, point);
-      tapOrigin = pointers.size === 1 ? {...point, flightId: touch ? null : aircraftAt(point, false)} : null;
+      tapOrigin = pointers.size === 1 ? {...point,
+        flightId: !touch && plannerPanel.hidden ? aircraftAt(point, false) : null} : null;
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", event => {
@@ -2501,7 +2579,8 @@
       const next = mapPoint(event);
       if (!point) {
         if (!pointers.size && event.pointerType === "mouse") {
-          canvas.toggleAttribute("data-aircraft-hover", Boolean(aircraftAt(next, false)));
+          if (!plannerPanel.hidden) terminalPlanner.hover(next);
+          else canvas.toggleAttribute("data-aircraft-hover", Boolean(aircraftAt(next, false)));
         }
         return;
       }
@@ -2529,6 +2608,10 @@
       if (!origin) return;
       const point = mapPoint(event);
       if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold) return;
+      if (!plannerPanel.hidden) {
+        terminalPlanner.tap(point, origin.touch);
+        return;
+      }
       const flightId = origin.touch ? aircraftAt(point, true) : origin.flightId;
       if (state.flights.some(flight => flight.id === flightId)) selectFromMap(flightId);
     });
@@ -2537,11 +2620,18 @@
     }
     canvas.addEventListener("pointercancel", cancelPointer);
     canvas.addEventListener("lostpointercapture", cancelPointer);
-    canvas.addEventListener("pointerleave", () => canvas.removeAttribute("data-aircraft-hover"));
+    canvas.addEventListener("pointerleave", () => {
+      if (!plannerPanel.hidden) terminalPlanner.hover(null);
+      canvas.removeAttribute("data-aircraft-hover");
+    });
   }
   window.addEventListener("keydown", event => {
     if (report.open || upgradeShop.open || contractDialog.open || tomorrowDialog.open || resetDialog.open ||
         event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (!plannerPanel.hidden && event.key === "Escape") {
+      if (!terminalPlanner.cancelPlacement()) closePlanner();
+      return;
+    }
     if (event.code === "Space" && !["BUTTON", "INPUT", "TEXTAREA"].includes(event.target.tagName)) {
       event.preventDefault();
       togglePause();
@@ -2558,7 +2648,7 @@
     const {view} = renderer ?? {};
     const wasFitted = view?.zoom === fittedZoom && view.x === 0 && view.y === 0;
     fittedZoom = mapFitZoom();
-    if (wasFitted) fit();
+    if (!plannerPanel.hidden || wasFitted) fit();
     else if (view?.zoom > maxMapZoom()) zoom(1);
     requestDraw = true;
   });

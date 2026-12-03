@@ -35,6 +35,9 @@ const airportLayouts = (() => {
   };
   const stationSpacing = 3.6;
   const queueWidth = 2.95;
+  const queueRows = 9, queueSpacing = .47;
+  const entranceZ = 29, corridorZ = 27.77;
+  const deskAislePadding = .35;
   const [leftLaneX, middleLaneX, rightLaneX] = [-2, -1, 0].map(offset => -3.15 + offset * stationSpacing);
   const [leftDeskX, middleDeskX, rightDeskX] = [0, 1, 2].map(offset => 3.45 + offset * stationSpacing);
   const starter = {
@@ -69,6 +72,16 @@ const airportLayouts = (() => {
   const carouselX = starter.baggageClaim.carousels[0].x;
   const insetTerminal = {
     ...starter.terminal, right: 50.25, securityEndX: 12.55
+  };
+  // Use the wall span shared by the starter and expanded terminals so a gate upgrade preserves placements.
+  const wallClearance = queueWidth / 2 + .23;
+  const stationLeft = starter.terminal.cafeBoundaryX + wallClearance;
+  const stationRight = insetTerminal.securityEndX - wallClearance;
+  const planningAreas = {
+    checkIn: {left: stationLeft + deskAislePadding, right: stationRight,
+      back: starter.checkIn.deskZ, front: starter.checkIn.deskZ + 1, label: "Check-in desk"},
+    security: {left: stationLeft, right: stationRight,
+      back: starter.security.checkpointZ, front: starter.security.checkpointZ, label: "Security lane"}
   };
   const toiletsBesideCheckIn = {
     ...starter.restrooms, x: 18.35, frontZ: 25.95, roomSize: 2.45, direction: -1,
@@ -151,7 +164,7 @@ const airportLayouts = (() => {
     return [...banks, added].map((bank, index) => ({...bank, x: positions[index]}));
   }
 
-  function withUpgrades(purchased, {gateLayoutRevision = currentGateLayoutRevision} = {}) {
+  function withUpgrades(purchased, {gateLayoutRevision = currentGateLayoutRevision, placements} = {}) {
     const gate = upgradeSite("gate", purchased.gate);
     const carousel = upgradeSite("carousel", purchased.carousel);
     const lane = upgradeSite("security", purchased.security);
@@ -163,7 +176,7 @@ const airportLayouts = (() => {
     const carousels = carousel ? [...claim.carousels,
       {id: "carousel-2", number: 2, ...(expanded ? expandedClaimCarousel : {x: carousel.x, z: carousel.z})}]
       : claim.carousels;
-    return {
+    const layout = {
       ...starter,
       gates: gate ? regional.gates : starter.gates,
       airfield: gate ? {...airfield, apronRight: regional.airfield.apronRight} : airfield,
@@ -192,7 +205,91 @@ const airportLayouts = (() => {
         banks: desk ? arrangeBanks(checkIn.banks, {id: "check-in-3", deskOffsets: [0]}, desk.bankXs) : checkIn.banks
       }
     };
+    if (placements) {
+      for (const type of Object.keys(planningAreas)) {
+        layout[type] = {...layout[type], banks: layout[type].banks.map(bank => {
+          const position = placements[bank.id];
+          if (!position) return bank;
+          const offset = type === "checkIn" ? position.z - checkIn.deskZ : 0;
+          return {...bank, x: position.x, front: layout[type].front + offset,
+            ...(type === "checkIn" ? {deskZ: position.z} : {})};
+        })};
+      }
+    }
+    return layout;
   }
 
-  return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision};
+  function stations(layout) {
+    return Object.keys(planningAreas).flatMap(type => {
+      const group = layout[type];
+      return group.banks.slice().sort((a, b) => a.x - b.x).map((bank, index) => ({
+        id: bank.id, x: bank.x, type, label: planningAreas[type].label + " " + (index + 1),
+        z: type === "checkIn" ? bank.deskZ ?? group.deskZ : group.checkpointZ
+      }));
+    });
+  }
+
+  function stationPositions(layout) {
+    return Object.fromEntries(stations(layout).map(({id, x, z}) => [id, {x, z}]));
+  }
+
+  function placementProblem(layout) {
+    const sorted = stations(layout).sort((a, b) => a.x - b.x);
+    for (const [index, station] of sorted.entries()) {
+      const {type, x, z, label} = station;
+      const {left, right, back, front} = planningAreas[type];
+      if (!Number.isFinite(x) || x < left || x > right || !Number.isFinite(z) || z < back || z > front) {
+        return label + (type === "security" ? " must sit on the screening wall." : " must fit in the check-in area.");
+      }
+      const previous = sorted[index - 1];
+      if (previous && x - previous.x < stationSpacing - 1e-8) {
+        return "Leave room for the queues and walking aisle between " + previous.label.toLowerCase() +
+          " and " + label.toLowerCase() + ".";
+      }
+    }
+    return "";
+  }
+
+  function readPlacements(purchased, saved) {
+    if (!saved || typeof saved !== "object") return undefined;
+    const defaults = stationPositions(withUpgrades(purchased));
+    const placements = {};
+    for (const id of Object.keys(defaults)) {
+      const position = Object.hasOwn(saved, id) ? saved[id] : defaults[id];
+      if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
+      placements[id] = {x: position.x, z: position.z};
+    }
+    return placementProblem(withUpgrades(purchased, {placements})) ? undefined : placements;
+  }
+
+  function placementsForUpgrade(purchased, placements, type) {
+    if (!placements || !Object.hasOwn(planningAreas, type)) return placements;
+    const added = stations(withUpgrades(purchased)).find(station => station.type === type && !Object.hasOwn(placements, station.id));
+    const {left, right} = planningAreas[type];
+    // The nearest available point is the preferred site or an edge of the free space between stations.
+    const positions = [added.x, left, right, ...Object.values(placements).flatMap(({x}) => [x - stationSpacing, x + stationSpacing])];
+    positions.sort((a, b) => Math.abs(a - added.x) - Math.abs(b - added.x));
+    for (const x of positions) {
+      const candidate = {...placements, [added.id]: {x, z: added.z}};
+      if (!placementProblem(withUpgrades(purchased, {placements: candidate}))) return candidate;
+    }
+    return null;
+  }
+
+  function deskExit(x, z, width) {
+    const aisleX = x - width / 2 - deskAislePadding;
+    return [[aisleX, z + .57], [aisleX, corridorZ]];
+  }
+
+  function screeningApproach(x, front, {portalOffsetX, checkpointZ}, laneX) {
+    return [[laneX, front - .19], [x + portalOffsetX, front - .19], [x + portalOffsetX, checkpointZ + .55]];
+  }
+
+  function screeningExit(x, {portalOffsetX, checkpointZ, exitZ, belt}) {
+    return [[x + portalOffsetX, checkpointZ - .48], [x + belt.offsetX + .9, exitZ]];
+  }
+
+  return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
+    queueRows, queueSpacing, entranceZ, corridorZ, planningAreas, stations, stationPositions,
+    placementProblem, readPlacements, placementsForUpgrade, deskExit, screeningApproach, screeningExit};
 })();

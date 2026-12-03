@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=52">
-  <script defer src="renderer.js?v=2"></script>
-  <script defer src="layout.js?v=21"></script>
-  <script defer src="airport.js?v=40"></script>
-  <script defer src="passengers.js?v=54"></script>
-  <script defer src="baggage.js?v=24"></script>
-  <script defer src="game.js?v=108"></script>
+  <link rel="stylesheet" href="styles.css?v=56">
+  <script defer src="renderer.js?v=3"></script>
+  <script defer src="layout.js?v=25"></script>
+  <script defer src="airport.js?v=45"></script>
+  <script defer src="passengers.js?v=56"></script>
+  <script defer src="baggage.js?v=25"></script>
+  <script defer src="terminal-planner.js?v=7"></script>
+  <script defer src="game.js?v=111"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -97,6 +98,7 @@
         </div>
         <div id="between-shifts" class="between-shifts" hidden>
           <button type="button" id="view-upgrades" class="secondary">Airport upgrades</button>
+          <button type="button" id="view-planner" class="secondary">Terminal layout</button>
           <button type="button" id="view-contracts" class="secondary">Airline contracts</button>
           <button type="button" id="view-report" class="secondary">View shift report</button>
           <button type="button" id="view-tomorrow" class="secondary">Tomorrow’s schedule</button>
@@ -174,6 +176,7 @@
               <div class="detail-stat"><span>Check-in hall</span><b id="landside-count"></b></div>
               <div class="detail-stat"><span>Security queue</span><b id="security-count"></b></div>
               <div class="detail-stat"><span>Being screened</span><b id="security-processing"></b></div>
+              <div class="detail-stat"><span>Avg. walk to security exit</span><b id="screened-walk"></b></div>
               <div class="detail-stat"><span>Departures concourse</span><b id="concourse-count"></b></div>
               <div class="detail-stat"><span>Shared seating</span><b id="shared-seats-count"></b></div>
               <div class="detail-stat"><span>Café</span><b id="cafe-count"></b></div>
@@ -201,6 +204,38 @@
           </div>
           <button type="button" id="reset-progress" class="secondary" aria-haspopup="dialog">Reset progress</button>
         </section>
+      </div>
+    </aside>
+    <aside id="terminal-planner" class="terminal-planner" aria-labelledby="planner-title" hidden>
+      <div class="report-head">
+        <div><p id="planner-opening"></p><h2 id="planner-title" tabindex="-1">Terminal layout</h2></div>
+        <button type="button" class="dialog-close" id="close-planner">Back</button>
+      </div>
+      <div class="planner-body">
+        <p class="detail-copy">Pick up a desk or lane on the 3D map, then choose its new spot.</p>
+        <div class="planner-message">
+          <p id="planner-feedback" class="detail-copy" role="status"></p>
+          <button type="button" class="secondary" id="planner-cancel-placement" hidden>Cancel placement</button>
+        </div>
+        <dl class="planner-metrics">
+          <div class="detail-stat"><dt>Move cost</dt><dd>$0</dd></div>
+        </dl>
+        <details class="planner-keyboard">
+          <summary>Move with buttons</summary>
+          <label for="planner-facility">Facility to move
+            <select id="planner-facility"></select>
+          </label>
+          <div class="planner-moves" role="group" aria-label="Move selected facility">
+            <button type="button" class="secondary" data-move-x="-1">West</button>
+            <button type="button" class="secondary" data-move-x="1">East</button>
+            <button type="button" class="secondary" data-move-z="-1">Gates</button>
+            <button type="button" class="secondary" data-move-z="1">Entrance</button>
+          </div>
+        </details>
+      </div>
+      <div class="report-actions between-shifts">
+        <button type="button" id="planner-undo" class="secondary" disabled>Undo move</button>
+        <button type="button" id="planner-apply" class="primary" disabled>Apply layout</button>
       </div>
     </aside>
   </main>
@@ -252,6 +287,7 @@
       <p id="report-save-status" class="detail-copy"></p>
       <div class="between-shifts">
         <button type="button" id="report-upgrades" class="secondary">Airport upgrades</button>
+        <button type="button" id="report-planner" class="secondary">Terminal layout</button>
         <button type="button" id="report-contracts" class="secondary">Airline contracts</button>
         <button type="button" id="report-tomorrow" class="secondary">Tomorrow’s schedule</button>
         <button type="button" id="restart-shift" class="primary" autofocus>Start new shift</button>

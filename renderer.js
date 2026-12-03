@@ -141,10 +141,10 @@ const world = (() => {
       if (Math.abs(determinant) < 1e-8) continue;
       const relative = subtract(start, a);
       const u = dot(relative, perpendicular) / determinant;
-      if (u < 0 || u > 1) continue;
+      if (u < -1e-8 || u > 1 + 1e-8) continue;
       const normal = cross(relative, edgeAB);
       const v = dot(direction, normal) / determinant;
-      if (v < 0 || u + v > 1) continue;
+      if (v < -1e-8 || u + v > 1 + 1e-8) continue;
       const depth = dot(edgeAC, normal) / determinant;
       if (depth >= near - 1e-8 && depth <= far + 1e-8) closest = Math.max(closest, depth);
     }
@@ -327,24 +327,33 @@ const world = (() => {
       return {left, top, right, bottom};
     }
 
-    function pickAircraft(x, y) {
+    function rayOrigin(x, y) {
       const view = renderedView;
       const horizontal = (x - view.width * .495 - view.x) / view.scale;
       const vertical = (view.height * .51 + view.y - y) / view.scale;
-      const origin = cameraX.map((value, i) => horizontal * value + vertical * cameraY[i]);
+      return cameraX.map((value, i) => horizontal * value + vertical * cameraY[i]);
+    }
+
+    function pointOnPlane(x, y, height) {
+      const origin = rayOrigin(x, y);
+      const depth = (height - origin[1]) / cameraZ[1];
+      return origin.map((value, i) => value + depth * cameraZ[i]);
+    }
+
+    function pickObject(x, y, key) {
+      const origin = rayOrigin(x, y);
       let hit, depth = -Infinity;
       for (const object of renderedObjects) {
-        if (!object.flightId) continue;
+        if (!object[key]) continue;
         const candidate = rayDepth(object, origin, depth);
         if (candidate > depth) {
-          hit = object;
+          hit = object[key];
           depth = candidate;
         }
       }
       if (!hit) return null;
-      // Buildings, bridges, and other scene geometry can cover part of an aircraft.
-      if (renderedObjects.some(object => !object.flightId && rayDepth(object, origin, depth) > depth)) return null;
-      return hit.flightId;
+      if (renderedObjects.some(object => !object[key] && !object.guide && rayDepth(object, origin, depth) > depth)) return null;
+      return hit;
     }
 
     function render(objects, focus) {
@@ -380,7 +389,8 @@ const world = (() => {
       renderedView = {...view};
     }
 
-    return {view, render, project, projectBounds, pickAircraft};
+    return {view, render, project, projectBounds, pointOnPlane,
+      pickAircraft: (x, y) => pickObject(x, y, "flightId"), pickStation: (x, y) => pickObject(x, y, "stationId")};
   }
 
   return {Mesh, createRenderer};

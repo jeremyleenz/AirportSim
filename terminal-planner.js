@@ -1,0 +1,244 @@
+"use strict";
+
+function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
+  const {planningAreas, queueRows, queueSpacing, starter, stations, stationPositions,
+    withUpgrades, placementProblem} = airportLayouts;
+  const select = panel.querySelector("#planner-facility");
+  const cancel = panel.querySelector("#planner-cancel-placement");
+  const feedback = panel.querySelector("#planner-feedback");
+  const apply = panel.querySelector("#planner-apply");
+  const undo = panel.querySelector("#planner-undo");
+  const nudgeButtons = Array.from(panel.querySelectorAll(".planner-moves button"));
+  const display = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+  const nudgeStep = .5;
+  const {floor} = starter.terminal;
+  const {Mesh} = world;
+  const stationsOutline = {
+    checkIn: [2.15, 1.23, "#14755b"],
+    security: [3.35, 3.90, "#2b5b87"]
+  };
+  const targetOutlines = Object.fromEntries(Object.entries(stationsOutline).map(([type, [width, depth]]) => {
+    const {front, width: queueWidth, deskZ, checkpointZ} = starter[type];
+    const tail = front - (deskZ ?? checkpointZ) + (queueRows - 1) * queueSpacing + .18;
+    const outline = color => stationOutline(new Mesh(), 0, (tail - depth / 2) / 2,
+      Math.max(width, queueWidth + .32), tail + depth / 2, .14, floor + .091, color);
+    return [type, {available: outline("#ffb74a"), blocked: outline("#d0604d")}];
+  }));
+  let upgrades, applied, draft, history, selected, placing;
+  let drawnDraft, airportObjects, sceneObjects, guides, heldMesh, pointerPosition, focus;
+
+  function load(opening, dayLabel) {
+    upgrades = opening.upgrades;
+    applied = stationPositions(withUpgrades(upgrades, {placements: opening.placements}));
+    draft = applied;
+    history = [];
+    placing = false;
+    select.replaceChildren();
+    panel.querySelector("#planner-opening").textContent = "Planning for " + dayLabel;
+    panel.querySelector(".planner-keyboard").open = false;
+    panel.hidden = false;
+    paint();
+  }
+
+  function fit() {
+    const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
+    renderer.view.zoom = Math.min(width / 25, height / 17) / Math.min(width / 151, height / 89);
+    focus = [0, floor, 23.3];
+  }
+
+  function draw() {
+    const objects = [...sceneObjects, guides];
+    if (heldMesh) {
+      const {x, z, blocked} = pointerPosition ?? selected;
+      const mesh = targetOutlines[selected.type][blocked ? "blocked" : "available"];
+      objects.push({mesh, x, z, castShadow: false, guide: true});
+      objects.push({mesh: heldMesh, x: x - selected.x, y: .9, z: z - selected.z, guide: true});
+    }
+    renderer.render(objects, focus);
+    focus = undefined;
+  }
+
+  function stationOutline(mesh, x, z, width, depth, weight, height, color) {
+    const left = x - width / 2, right = x + width / 2, back = z - depth / 2, front = z + depth / 2;
+    return mesh.path([[left, back], [right, back], [right, front], [left, front], [left, back]], weight, height, color);
+  }
+
+  function drawGuides(facilities) {
+    const markers = new Mesh();
+    const y = floor + .055;
+    for (const {id, type, x, z} of facilities) {
+      const [width, depth, color] = stationsOutline[type];
+      const active = id === selected?.id;
+      if (placing && active) continue;
+      stationOutline(markers, x, z, width, depth, active ? .15 : .11, y, active ? "#e99827" : color);
+    }
+    return {mesh: markers, castShadow: false, guide: true};
+  }
+
+  function paint(message = "", rejected = false) {
+    const layout = withUpgrades(upgrades, {placements: draft});
+    const facilities = stations(layout);
+    selected = facilities.find(({id}) => id === select.value);
+    select.replaceChildren(new Option("Choose a facility", ""), ...facilities.map(({label, id}) => new Option(label, id)));
+    select.value = selected?.id ?? "";
+    canvas.toggleAttribute("data-placing", placing);
+    canvas.removeAttribute("data-station-hover");
+    if (!placing) pointerPosition = null;
+    cancel.hidden = !placing;
+    const issue = placementProblem(layout);
+    if (drawnDraft !== draft) {
+      airportObjects = createAirport(layout).terminalScene();
+      drawnDraft = draft;
+    }
+    heldMesh = placing ? airportObjects.find(object => object.stationEquipment && object.stationId === selected.id).mesh : null;
+    sceneObjects = placing ? airportObjects.filter(object => object.stationId !== selected.id) : airportObjects;
+    guides = drawGuides(facilities);
+    requestRender();
+    for (const button of nudgeButtons) button.disabled = !selected || (Boolean(button.dataset.moveZ) && selected.type === "security");
+    undo.disabled = history.length === 0;
+    apply.disabled = placing || Boolean(issue) || !Object.keys(draft).some(id => draft[id].x !== applied[id].x || draft[id].z !== applied[id].z);
+    let position = "";
+    if (selected) {
+      const {x, z} = selected;
+      const across = x === 0 ? "at the entrance centreline" : display.format(Math.abs(x)) + " m " + (x < 0 ? "west" : "east") + " of centre";
+      position = across + " · " + display.format(28.91 - z) + " m from the front wall";
+    }
+    feedback.textContent = message || (placing ? "Holding " + selected.label.toLowerCase() + ". Choose its new position."
+      : issue || position);
+    feedback.toggleAttribute("data-invalid", rejected || Boolean(issue));
+  }
+
+  function withinArea(point) {
+    if (!point) return false;
+    const {x, z} = point;
+    const {left, right, back, front} = planningAreas[selected.type];
+    return x >= left && x <= right && z >= back && z <= front;
+  }
+
+  function placementIssue(point) {
+    const {id, type} = selected;
+    if (!withinArea(point)) {
+      return type === "security" ? "Set the security lane along the screening wall." : "Set the desk just in front of the screening wall.";
+    }
+    return placementProblem(withUpgrades(upgrades, {placements: {...draft, [id]: point}}));
+  }
+
+  function move(point) {
+    const issue = placementIssue(point);
+    if (issue) {
+      paint(issue, true);
+      return;
+    }
+    const {id} = selected;
+    placing = false;
+    if (point.x !== draft[id].x || point.z !== draft[id].z) {
+      history.push(draft);
+      draft = {...draft, [id]: point};
+    }
+    paint();
+  }
+
+  function floorPosition({x, y}) {
+    const [worldX, , worldZ] = renderer.pointOnPlane(x, y, floor);
+    return {x: worldX, z: worldZ};
+  }
+
+  function placementPosition({x, z}) {
+    const {back, front} = planningAreas[selected.type];
+    if (selected.type === "security") return Math.abs(z - back) <= .75 ? {x, z: back} : null;
+    if (z < back - .25 || z > front + .25) return null;
+    return {x, z: Math.max(back, Math.min(front, z))};
+  }
+
+  function cancelPlacement() {
+    if (!placing) return false;
+    placing = false;
+    paint();
+    return true;
+  }
+
+  select.addEventListener("change", () => {
+    placing = false;
+    paint();
+  });
+  cancel.addEventListener("click", () => {
+    cancelPlacement();
+    panel.querySelector("#planner-title").focus();
+  });
+
+  function tap(point, touch) {
+    if (placing) {
+      move(updatePointer(point));
+      return;
+    }
+    const {x, y} = point;
+    let id = renderer.pickStation(x, y);
+    if (!id && touch) {
+      for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8]]) {
+        id = renderer.pickStation(x + dx, y + dy);
+        if (id) break;
+      }
+    }
+    if (!id) return;
+    select.value = id;
+    placing = true;
+    paint();
+  }
+
+  function updatePointer(point) {
+    const floorPoint = floorPosition(point);
+    const placement = placementPosition(floorPoint);
+    const {x, z} = withinArea(placement) ? placement : floorPoint;
+    if (pointerPosition?.x !== x || pointerPosition.z !== z) {
+      pointerPosition = {x, z, blocked: Boolean(placementIssue(placement))};
+      requestRender();
+    }
+    return placement;
+  }
+
+  function hover(point) {
+    if (placing) {
+      if (point) updatePointer(point);
+    } else {
+      canvas.toggleAttribute("data-station-hover", Boolean(point && renderer.pickStation(point.x, point.y)));
+    }
+  }
+
+  function close() {
+    canvas.removeAttribute("data-placing");
+    canvas.removeAttribute("data-station-hover");
+    panel.hidden = true;
+    drawnDraft = airportObjects = sceneObjects = guides = heldMesh = pointerPosition = focus = undefined;
+  }
+
+  for (const button of nudgeButtons) {
+    button.addEventListener("click", () => {
+      const axis = button.dataset.moveX ? "x" : "z";
+      const direction = Number(button.dataset.moveX ?? button.dataset.moveZ);
+      const {left, right, back, front} = planningAreas[selected.type];
+      const [min, max] = axis === "x" ? [left, right] : [back, front];
+      const from = draft[select.value];
+      const next = Math.max(min, Math.min(max, from[axis] + direction * nudgeStep));
+      move({...from, [axis]: next});
+    });
+  }
+  undo.addEventListener("click", () => {
+    if (history.length) draft = history.pop();
+    placing = false;
+    paint();
+    if (undo.disabled) panel.querySelector("#planner-title").focus();
+  });
+  apply.addEventListener("click", () => {
+    if (apply.disabled) return;
+    if (!save(draft)) {
+      paint("The layout could not be saved. Check browser storage and try again.");
+      return;
+    }
+    applied = draft;
+    history = [];
+    placing = false;
+    paint("Layout saved for the next shift.");
+    panel.querySelector("#planner-title").focus();
+  });
+  return {load, close, fit, draw, tap, hover, cancelPlacement};
+}
