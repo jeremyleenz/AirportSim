@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: [Build Airport Ops Preview]
+    types: [completed]
+    branches: [codex/terminal-layout-planner]
 
 permissions: {}
 
@@ -13,21 +17,41 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Check out live game
+        uses: actions/checkout@v7.0.1
         with:
+          ref: refs/heads/main
+          path: live
           persist-credentials: false
-      - name: Build static site
-        run: make build
+      - name: Check out layout preview
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/heads/codex/terminal-layout-planner
+          path: preview
+          persist-credentials: false
+      - name: Build and combine both versions
+        run: |
+          make -C live build
+          make -C preview build
+          mkdir -p live/dist/preview
+          cp -R preview/dist/. live/dist/preview/
+          sed 's/^<html /<html data-save-namespace="preview" /' preview/dist/index.html > live/dist/preview/index.html
+          grep -q '^<html data-save-namespace="preview" ' live/dist/preview/index.html
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
-          path: dist
+          path: live/dist
 
   deploy:
-    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

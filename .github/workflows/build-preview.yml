@@ -1,0 +1,18 @@
+name: Build Airport Ops Preview
+
+on:
+  push:
+    branches: [codex/terminal-layout-planner]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check preview build
+        run: make build && test -s dist/index.html
