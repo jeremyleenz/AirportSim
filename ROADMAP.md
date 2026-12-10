@@ -40,7 +40,7 @@ Tomorrow’s schedule shows the next day’s base pattern and active routes. Pla
 
 ## 5. Add airport layout customisation
 
-The first release adds free placement between shifts. Players pick up a desk or lane with its queue on the 3D map and set it down in a compatible spot anywhere along the screening wall. Players can draft several moves, undo them, and apply valid layouts for free. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path. Queues and passengers use the new positions on the next shift.
+The first release adds grid-snapped placement between shifts. Players pick up a desk or lane with its queue on the 3D map and set it down in a compatible spot along the screening wall. The footprint shows where the station will land on the invisible grid. Players can draft several moves, undo them, and apply valid layouts for free. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path. Queues and passengers use the new positions on the next shift.
 
 Extend planning mode to place new facilities and relocate more of the airport, including gates, baggage carousels, seating, shops, and other amenities. Bring terminal and runway placement into the same mode as those expansions become available.
 

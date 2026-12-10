@@ -10,7 +10,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const undo = panel.querySelector("#planner-undo");
   const nudgeButtons = Array.from(panel.querySelectorAll(".planner-moves button"));
   const display = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
-  const nudgeStep = .5;
+  // The horizontal grid lines up with the starter stations and their 3.6 m queue spacing.
+  const gridOriginX = starter.checkIn.banks[0].x;
+  const gridStepX = .6, gridStepZ = .5;
   const {floor} = starter.terminal;
   const {Mesh} = world;
   const stationsOutline = {
@@ -131,7 +133,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     const {id} = selected;
     placing = false;
-    if (point.x !== draft[id].x || point.z !== draft[id].z) {
+    if (Math.abs(point.x - draft[id].x) > 1e-8 || Math.abs(point.z - draft[id].z) > 1e-8) {
       history.push(draft);
       draft = {...draft, [id]: point};
     }
@@ -143,11 +145,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     return {x: worldX, z: worldZ};
   }
 
-  function placementPosition({x, z}) {
-    const {back, front} = planningAreas[selected.type];
-    if (selected.type === "security") return Math.abs(z - back) <= .75 ? {x, z: back} : null;
-    if (z < back - .25 || z > front + .25) return null;
-    return {x, z: Math.max(back, Math.min(front, z))};
+  function snapCoordinate(value, origin, step, min, max, direction = 0) {
+    const offset = (value - origin) / step;
+    const first = Math.ceil((min - origin) / step);
+    const last = Math.floor((max - origin) / step);
+    let index = Math.round(offset);
+    if (direction > 0) index = Math.floor(offset + 1e-8) + 1;
+    if (direction < 0) index = Math.ceil(offset - 1e-8) - 1;
+    return Number((origin + Math.max(first, Math.min(last, index)) * step).toFixed(2));
   }
 
   function cancelPlacement() {
@@ -187,10 +192,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function updatePointer(point) {
     const floorPoint = floorPosition(point);
-    const placement = placementPosition(floorPoint);
-    const {x, z} = withinArea(placement) ? placement : floorPoint;
-    if (pointerPosition?.x !== x || pointerPosition.z !== z) {
-      pointerPosition = {x, z, blocked: Boolean(placementIssue(placement))};
+    const {left, right, back, front} = planningAreas[selected.type];
+    const depthMargin = selected.type === "security" ? .75 : .25;
+    const outside = floorPoint.x < left || floorPoint.x > right ||
+      floorPoint.z < back - depthMargin || floorPoint.z > front + depthMargin;
+    const x = snapCoordinate(floorPoint.x, gridOriginX, gridStepX, left, right);
+    const z = snapCoordinate(floorPoint.z, back, gridStepZ, back, front);
+    const placement = outside ? null : {x, z};
+    if (pointerPosition?.x !== x || pointerPosition.z !== z || pointerPosition.outside !== outside) {
+      pointerPosition = {x, z, outside, blocked: Boolean(placementIssue(placement))};
       requestRender();
     }
     return placement;
@@ -213,13 +223,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   for (const button of nudgeButtons) {
     button.addEventListener("click", () => {
-      const axis = button.dataset.moveX ? "x" : "z";
-      const direction = Number(button.dataset.moveX ?? button.dataset.moveZ);
+      const {moveX, moveZ} = button.dataset;
+      const direction = Number(moveX ?? moveZ);
       const {left, right, back, front} = planningAreas[selected.type];
-      const [min, max] = axis === "x" ? [left, right] : [back, front];
       const from = draft[select.value];
-      const next = Math.max(min, Math.min(max, from[axis] + direction * nudgeStep));
-      move({...from, [axis]: next});
+      const axis = moveX ? "x" : "z";
+      const next = moveX ? snapCoordinate(from.x, gridOriginX, gridStepX, left, right, direction)
+        : snapCoordinate(from.z, back, gridStepZ, back, front, direction);
+      if (direction * (next - from[axis]) > 1e-8) move({...from, [axis]: next});
     });
   }
   undo.addEventListener("click", () => {
