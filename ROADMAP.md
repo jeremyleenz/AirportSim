@@ -44,11 +44,13 @@ The first release adds grid-snapped placement between shifts. Players pick up a 
 
 Extend planning mode to place new facilities and relocate more of the airport, including gates, baggage carousels, seating, shops, and other amenities. Bring terminal and runway placement into the same mode as those expansions become available.
 
-Let players draft several changes together and check that the resulting layout works before they apply it. Gates need a passenger route and access to the taxiway. Check-in and security need queue space and a route from the public terminal through screening to the gates. Carousels need passenger access and a baggage handling connection. Explain which connection or space a placement needs when it cannot be used.
+Let players choose where the exterior walls go and move them outward on the layout grid to expand the terminal. Let them also reposition the interior walls on both sides of security in the same draft as the screening lanes. This gives players control over how much space goes to the public queues and how much goes to the screened concourse.
+
+Let players draft several changes together and check that the resulting layout works before they apply it. Gates need a passenger route and access to the taxiway. Check-in and security need queue space and a route from the public terminal through screening to the gates. Check that the walls keep the public and screened areas separate and that each lane has a clear approach and exit. Carousels need passenger access and a baggage handling connection. Explain which connection or space a placement needs when it cannot be used.
 
 Show the cost before players apply a change. Let them undo moves so they can try different placements and recover from an accidental tap on mobile. Let players see the effects during the next shift, such as shorter walks to gates or less congestion around check-in.
 
-Extend the browser save to cover every facility the player can place or move. Save the facility positions and updated treasury when the player applies the layout, and restore that layout on reopening.
+Extend the browser save to cover every facility and wall the player can place or move. Save the terminal footprint, facility and wall positions, and updated treasury when the player applies the layout, and restore that layout on reopening.
 
 ## 6. Expand airline contracts and airport capacity
 
