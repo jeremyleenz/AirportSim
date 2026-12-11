@@ -159,6 +159,7 @@ function createPassengerFlow(airport) {
   }
 
   function makeLounge(x, gate) {
+    const lounge = gates[gate].lounge;
     const seats = loungeSeats(x).map(spot => ({...spot, gate}));
     const standing = [];
     // Keep the approaches to both ends of the snake and the walkway extension clear.
@@ -169,6 +170,10 @@ function createPassengerFlow(airport) {
     const betweenSeats = [[.4, 8.14, 10.99, 12.12], [-8.38, -6.11, 11.02, 12.13]];
     const sample = makeRandom(12503 + x);
     function addStanding(areas, limit) {
+      areas = areas.map(([left, right, near, far]) =>
+        [Math.max(left, lounge.left + .8), Math.min(right, lounge.right - .8), near, far])
+        .filter(([left, right]) => right > left);
+      if (!areas.length) return;
       const clearanceSquared = .4 ** 2;
       for (let i = 0; i < 16000 && standing.length < limit; i++) {
         const [left, right, near, far] = areas[i % areas.length];
@@ -176,7 +181,7 @@ function createPassengerFlow(airport) {
         const standX = x + dx;
         const z = near + (far - near) * sample();
         if (standing.some(({position: [px, , pz]}) => (px - standX) ** 2 + (pz - z) ** 2 < clearanceSquared)) continue;
-        const aisleX = z > 15 ? standX : x + (dx < 0 ? -9.15 : 9.16);
+        const aisleX = z > 15 ? standX : x + (dx < 0 ? lounge.left + .30 : lounge.right - .29);
         standing.push({position: point(standX, z), angle: sample() * Math.PI * 2, aisleX, seated: false});
       }
     }
@@ -316,8 +321,8 @@ function createPassengerFlow(airport) {
 
   function cafeExit(spot) {
     if (spot.access) return spot.access;
-    return [point(spot.position[0], spot.aisleZ), point(cafeDoorX, spot.aisleZ),
-      point(cafeDoorX, cafeCorridorZ)];
+    const doorX = spot.doorX ?? cafeDoorX;
+    return [point(spot.position[0], spot.aisleZ), point(doorX, spot.aisleZ), point(doorX, cafeCorridorZ)];
   }
 
   function leaveCafePath(person) {
@@ -937,7 +942,7 @@ function createPassengerFlow(airport) {
     const {x} = gates[flight.gate];
     const bridge = bridgePath(x).reverse();
     const [doorX] = bridge.at(-1);
-    const aisleX = x - 9.35;
+    const aisleX = x + gates[flight.gate].lounge.left + .1;
     const path = [...bridge.slice(1), point(doorX, 8.62), point(aisleX, 8.62),
       point(aisleX, baggageClaim.approachZ ?? baggageClaim.entranceZ), ...claimAccess];
     flight.deplaning = {remaining: flight.incomingPassengers, onBridge: 0, nextAt: now + .65,

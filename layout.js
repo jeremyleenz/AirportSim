@@ -116,6 +116,17 @@ const airportLayouts = (() => {
   };
   const capacityIds = {gate: "A03", carousel: "carousel-2", checkIn: "check-in-3", security: "security-3"};
   const gateLayoutsForSeats = {standard: "Standard seating", compact: "Compact seating", open: "Open gate"};
+  // Local bounds measured from the aircraft centreline. Stand markings stay full size.
+  const gateLounges = {
+    standard: {left: -9.45, right: 9.45, benches: [-7.32, 1.28, 4.17, 7.06]},
+    compact: {left: -7.65, right: 6.05, benches: [1.28, 4.17]},
+    open: {left: -7.65, right: .95, benches: []}
+  };
+  const cafeLayouts = {
+    standard: {width: 19.5, tables: 5, counterWidth: 8},
+    compact: {width: 11.4, tables: 3, counterWidth: 5}
+  };
+  const cafeOrigin = {x: -25, z: 22.9};
   const planted = /^(plant|tree)-new-[1-9]\d{0,3}$/;
   const drawn = /^partition-[1-9]\d{0,3}$/;
   const sceneryId = /^(plant|tree|light)-[a-z\d-]+$/;
@@ -146,19 +157,47 @@ const airportLayouts = (() => {
     return {width: angle % 2 ? depth : width, depth: angle % 2 ? width : depth, offsetX: x, offsetZ: z};
   }
 
+  function cafePoint(cafe, dx, dz) {
+    const [x, z] = rotateOffset(dx, dz, cafe.turn);
+    return {x: cafe.x + x, z: cafe.z + z};
+  }
+
+  function makeCafe(placements, tables) {
+    const {x, z, turn = 0, seating = "standard", removed} = placements.cafe ?? cafeOrigin;
+    const spec = cafeLayouts[seating];
+    const cafe = {id: "cafe", x, z, turn, seating, removed, width: spec.width, depth: 7.7,
+      counterWidth: spec.counterWidth, counterX: -spec.width / 2 + spec.counterWidth / 2 + 1.55};
+    // Old saves store table coordinates in the original café's world frame.
+    cafe.tables = removed ? [] : tables.slice(0, spec.tables).flatMap((table, index) => {
+      const saved = placements[table.id];
+      if (saved?.removed) return [];
+      const original = saved ?? table;
+      const local = seating === "compact" ? {x: [-3.1, 0, 3.1][index], z: 1.1}
+        : {x: original.x - cafeOrigin.x, z: original.z - cafeOrigin.z};
+      return [{id: table.id, ...cafePoint(cafe, local.x, local.z), parent: cafe.id,
+        turn: (turn + (seating === "compact" ? 0 : original.turn ?? 0)) % 4}];
+    });
+    return cafe;
+  }
+
   function landscape(layout, fixed) {
     const {terminal, airfield, baggageClaim, placements, baseline} = layout;
     const {front, back, right} = terminal;
     const buildingRight = Math.max(right, baggageClaim.outerX);
     const street = fixed.road.z - 36.2;
     const ornaments = [
-      {id: "plant-cafe", x: -15.8, z: 26.1, scale: 1.3},
+      ...(!layout.cafe.removed || placements["plant-cafe"] ? [{id: "plant-cafe",
+        ...cafePoint(layout.cafe, layout.cafe.width / 2 - .55, 3.2), scale: 1.3}] : []),
       {id: "plant-west-entrance", x: -34.5, z: 26.95, scale: 1.3},
       {id: "plant-east-entrance", x: -12.8, z: 26.95, scale: 1.3},
       ...(!baggageClaim.leftX ? [{id: "plant-arrivals-entry", x: right - .6, z: front - .66, scale: 1.1}] : []),
       {id: "plant-concourse", x: right - 1.15, z: back + .8, scale: 1.2},
       {id: "plant-arrivals", x: buildingRight - 1, z: front - 1, scale: 1.25},
-      ...layout.gates.flatMap(({id, x}) => [9.7, 14.1].map((z, index) => ({id: `plant-${id.toLowerCase()}-${index + 1}`, x: x - 8.15, z, scale: 1.3}))),
+      ...layout.gates.flatMap(({id, x, seating}) => [9.7, 14.1].flatMap((z, index) => {
+        const plantId = `plant-${id.toLowerCase()}-${index + 1}`;
+        if (seating !== "standard" && !placements[plantId]) return [];
+        return [{id: plantId, x: x - 8.15, z, scale: 1.3}];
+      })),
       ...baggageClaim.seating.flatMap(({id, x, z}) => [{id: `plant-${id}-left`, x: x - 4.05, z, scale: 1.35},
         {id: `plant-${id}-right`, x: x + 3.95, z, scale: .95}]),
       ...(layout.restrooms ? [1.45, 6.15].map((offset, index) => ({id: `plant-toilets-${index + 1}`,
@@ -344,7 +383,10 @@ const airportLayouts = (() => {
         : {...placed, aisleX: reversed ? stallX - roomSize / 2 - .45 : stallX, approachZ: 17.7,
           doorZ: frontZ + (reversed ? -.72 : .72)};
     })).filter(available);
-    const gates = layout.gates.filter(available).map(gate => ({seating: "standard", ...located(gate)}));
+    const gates = layout.gates.filter(available).map(gate => {
+      const entry = {seating: "standard", ...located(gate)};
+      return {...entry, lounge: gateLounges[entry.seating]};
+    });
     const claimLeft = baggageClaim.leftX ?? terminal.right;
     const claimSeating = baggageClaim.benchRows.flatMap(({z, direction, centers = [claimLeft + 6.45]}, row) =>
       centers.map((x, column) => located({id: `claim-seats-${row + 1}-${column + 1}`, x, z, direction})));
@@ -355,6 +397,7 @@ const airportLayouts = (() => {
       ...asset, id, z: asset.z + (id === "tower" ? 0 : frontShift)
     })]));
     if (!placements.parking) assets.parking.z += assets.road.z - (fixedAirfield.road.z + frontShift);
+    const cafe = makeCafe(placements, layout.cafeTables);
     const layoutWithAssets = {...layout,
       placements,
       baseline: {left: terminal.left, right: outerRight, back: terminal.back, front: terminal.front, runway: airfield.runwayZ},
@@ -379,7 +422,8 @@ const airportLayouts = (() => {
         const position = placements[item.id];
         return position ? {...item, ...position, aisleX: position.x - 1.65} : item;
       }), ...units.filter(item => item.type === "seating")].filter(available),
-      cafeTables: [...layout.cafeTables.filter(available).map(located), ...units.filter(item => item.type === "cafe")],
+      cafe,
+      cafeTables: [...cafe.tables, ...units.filter(item => item.type === "cafe")],
       shops: units.filter(item => item.type === "shop"),
       restrooms,
       restroomUnits,
@@ -430,17 +474,25 @@ const airportLayouts = (() => {
         const bank = group.banks.find(({id}) => id === station.id);
         const tail = (bank.front ?? group.front) - station.z + queueDepth + .18;
         const before = station.type === "checkIn" ? .615 : 1.95;
-        return item(station.id, station.type, station.label, station.x, station.z,
+        const area = item(station.id, station.type, station.label, station.x, station.z,
           Math.max(group.width + .32, station.type === "security" ? 3.35 : 2.15), tail + before, (tail - before) / 2);
+        if (station.type === "security") area.axis = "x";
+        return area;
       }),
-      ...layout.gates.map(({id, x, seating}) => ({...item(id, "gate", `Gate ${id}`, x, airfield.standZ, 21.4, 22, .7),
+      ...layout.gates.map(({id, x, seating, lounge: {left, right}}) => ({
+        ...item(id, "gate", `Gate ${id}`, x, airfield.standZ, right - left, 6.5, 11.6 - airfield.standZ, (left + right) / 2),
+        stand: item(id, "stand", "Aircraft stand", x, airfield.standZ, 21.4, 22, .7),
         axis: "x", ground: true, seating})),
       ...baggageClaim.carousels.map(({id, number, x, z, turn = 0}) =>
         ({...item(id, "carousel", `Carousel ${number}`, x, z, 8.05, 4.45, 0, 3.28), turn, rotations: 2})),
       ...baggageClaim.seating.map(({id, x, z, turn = 0}, index) => rotated(
         item(id, "claimSeats", `Baggage claim seating ${index + 1}`, x, z, 8.28, 1.42), turn, 2)),
       ...layout.sharedBenches.map(({id, x, z, turn = 0}, index) => rotated(item(id, "seating", `Shared bench ${index + 1}`, x, z, 2.65, 1.25), turn, 4)),
-      ...layout.cafeTables.map(({id, x, z, turn = 0}, index) => rotated(item(id, "cafe", `Café table ${index + 1}`, x, z, 1.5, 2.65), turn, 4)),
+      ...(!layout.cafe.removed ? [{...rotated(item("cafe", "cafeUnit", "Café", layout.cafe.x, layout.cafe.z,
+        layout.cafe.width, layout.cafe.depth), layout.cafe.turn, 2), seating: layout.cafe.seating}] : []),
+      ...layout.cafeTables.map(({id, x, z, turn = 0, parent}, index) => ({
+        ...rotated(item(id, "cafe", `Café table ${index + 1}`, x, z, 1.5, 2.65), turn, 4), hidden: Boolean(parent), parent
+      })),
       ...layout.shops.map(({id, x, z, label, turn = 0}) => rotated(item(id, "shop", label, x, z, 3.6, 2.85), turn, 4)),
       ...layout.restroomUnits.map(({id, x, frontZ, direction = 1, roomSize, roomCount, label = "Restroom block"}) =>
         ({...item(id, "toilets", label, x, frontZ, roomSize * roomCount + .25, roomSize + .45, -direction * (roomSize - .3) / 2), hidden: true})),
@@ -460,8 +512,10 @@ const airportLayouts = (() => {
         9, airfield.taxiwayZ - airfield.runwayZ - 2.6), axis: "x", ground: true})),
       ...Object.values(layout.assets).map(({id, label, x, z, width, depth, rotations, turn = 0}) =>
         ({...rotated(item(id, id, label, x, z, width, depth), turn, rotations), ground: true})),
-      ...layout.landscape.map(({id, type, label, x, z, scale = 1}) => ({...item(id, type, label, x, z,
-        type === "light" ? .7 : scale * 1.25, type === "light" ? .7 : scale * 1.25), ground: type !== "plant"})),
+      ...layout.landscape.map(({id, type, label, x, z, scale = 1, turn = 0}) => {
+        const size = type === "light" ? .7 : scale * 1.25;
+        return {...item(id, type, label, x, z, size, size), ground: type !== "plant", turn, rotations: 4};
+      }),
       ...layout.drawnWalls.map(({id, x, z, endX, endZ}) => ({...item(id, "partition", "Drawn wall", (x + endX) / 2, (z + endZ) / 2,
         Math.max(.36, Math.abs(endX - x)), Math.max(.36, Math.abs(endZ - z))), start: {x, z}, end: {x: endX, z: endZ}}))
     ];
@@ -495,7 +549,8 @@ const airportLayouts = (() => {
       return {left, right, back, front: walls.publicWall - (starter.checkIn.front - starter.checkIn.deskZ + queueDepth + .27),
         originZ: back, margin: .25};
     }
-    if (type === "gate") return xAt(Math.max(-34.8, terminal.left + 10.75), Math.min(36, terminal.right - 10.75), 3);
+    if (type === "gate") return xAt(Math.max(-34.8, terminal.left + width / 2 - offsetX + .3),
+      Math.min(36, terminal.right - width / 2 - offsetX - .3), 3);
     const horizontal = (left, right) => [left + width / 2 - offsetX, right - width / 2 - offsetX];
     const vertical = (back, front) => [back + depth / 2 - offsetZ, front - depth / 2 - offsetZ];
     let limits;
@@ -505,7 +560,8 @@ const airportLayouts = (() => {
     else if (type === "plant") limits = [terminal.left + .25, baggageClaim.outerX - .25, terminal.back + .17, terminal.front - .2];
     else if (type === "carousel") limits = [claimLeft + .24, baggageClaim.outerX - .65, (baggageClaim.backZ ?? terminal.back) + .5, terminal.front - .6];
     else if (type === "claimSeats") limits = [claimLeft + .15, baggageClaim.outerX - .4, (baggageClaim.backZ ?? terminal.back) + .5, terminal.front - .02];
-    else if (type === "cafe") limits = [Math.max(terminal.left + .8, -35), terminal.cafeBoundaryX - 1.6, 20.85, 26.9];
+    else if (type === "cafeUnit") limits = [terminal.left + .6, terminal.cafeBoundaryX - 1, 18.85, terminal.front - .5];
+    else if (type === "cafe") limits = [terminal.left + .35, terminal.cafeBoundaryX - .65, 18.8, terminal.front - .3];
     else if (type === "stall") limits = [terminal.left + .65, Math.max(terminal.right, baggageClaim.outerX) - .2, terminal.back + .2, 16.6];
     else limits = [terminal.left + .65, terminal.right - .65, terminal.back + .35,
       layout.seatingNook && type === "seating" ? terminal.front - .55 : 16.85];
@@ -514,8 +570,8 @@ const airportLayouts = (() => {
     // The delivery chute extends past the passenger-facing end of the belt.
     const carouselLeft = item.turn === 2 ? Math.max(left, claimLeft + 2.15) : left;
     return {left: type === "carousel" ? carouselLeft : left, right: type === "carousel" && item.turn !== 2 ? Math.min(right, baggageClaim.outerX - 8.7) : right,
-      back, front, originX: type === "stall" ? x : undefined,
-      originZ: type === "stall" ? z : type === "carousel" ? 19.3 : 0, margin: .35};
+      back, front, originX: type === "cafeUnit" ? cafeOrigin.x : type === "stall" ? x : undefined,
+      originZ: type === "cafeUnit" ? cafeOrigin.z : type === "stall" ? z : type === "carousel" ? 19.3 : 0, margin: .35};
   }
 
   const fits = ({x, z}, {left, right, back, front}) => x >= left - 1e-8 && x <= right + 1e-8 && z >= back - 1e-8 && z <= front + 1e-8;
@@ -548,10 +604,10 @@ const airportLayouts = (() => {
     return false;
   }
 
-  function placementProblem(layout) {
+  function placementProblem(layout, {legacyCafe = false} = {}) {
     const {placements, walls, security, terminal} = layout;
     const items = planningItems(layout);
-    const placed = item => Boolean(placements[item.id] || (item.blockId && placements[item.blockId]));
+    const placed = item => Boolean(placements[item.id] || (item.parent && placements[item.parent]) || (item.blockId && placements[item.blockId]));
     const sorted = items.filter(({type}) => type === "security" || type === "checkIn").sort((a, b) => a.x - b.x);
     if (!layout.checkIn.banks.length || !security.banks.length || !layout.gates.length || !layout.baggageClaim.carousels.length) {
       return "Keep at least one check-in desk, screening lane, gate, and baggage carousel in service.";
@@ -584,7 +640,7 @@ const airportLayouts = (() => {
     const gates = items.filter(({type}) => type === "gate").sort((a, b) => a.x - b.x);
     for (const [index, gate] of gates.entries()) {
       if (!fits(gate, placementArea(gate, layout))) return gate.label + " needs room for its boarding lounge and access to the taxiway.";
-      if (index && gate.x - gates[index - 1].x < 22) return "Leave 22 m between gates for stands and boarding lounges.";
+      if (index && gate.x - gates[index - 1].x < 22) return "Leave 22 m between gates for aircraft clearance.";
     }
     const terminalFootprint = {x: (terminal.left + layout.baggageClaim.outerX) / 2, z: (terminal.back + terminal.front) / 2,
       width: layout.baggageClaim.outerX - terminal.left, depth: terminal.front - terminal.back, offsetX: 0, offsetZ: 0};
@@ -597,7 +653,7 @@ const airportLayouts = (() => {
       }
       if (["tower", "tree", "light"].includes(item.type)) {
         const pavement = items.filter(({type}) => ["runway", "taxiway", "road", "parking", "gate"].includes(type));
-        if (overlaps(item, terminalFootprint, .4) || pavement.some(surface => overlaps(item, surface, .3))) {
+        if (overlaps(item, terminalFootprint, .4) || pavement.some(surface => overlaps(item, surface.stand ?? surface, .3))) {
           return `Keep ${item.label.toLowerCase()} clear of the terminal and active pavement.`;
         }
       }
@@ -632,6 +688,14 @@ const airportLayouts = (() => {
         return "Leave the arrivals aisle to the exit clear of the carousel.";
       }
     }
+    const cafe = layout.cafe;
+    if (!legacyCafe && !cafe.removed) {
+      const counter = {...cafePoint(cafe, cafe.counterX, -2.83), offsetX: 0, offsetZ: 0, width: cafe.counterWidth, depth: .98};
+      const divider = {...cafePoint(cafe, 0, -3.85), offsetX: 0, offsetZ: 0, width: cafe.width, depth: .28};
+      const conflict = items.find(item => ["partition", "plant", "cafe"].includes(item.type)
+        && (placements.cafe || placed(item)) && (overlaps(item, counter, .1) || overlaps(item, divider, .1)));
+      if (conflict) return "Leave the café counter and divider clear of " + conflict.label.toLowerCase() + ".";
+    }
     const furniture = items.filter(({type}) => ["seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant", "partition"].includes(type));
     for (const [index, item] of furniture.entries()) {
       for (const other of furniture.slice(index + 1)) {
@@ -643,12 +707,12 @@ const airportLayouts = (() => {
         return `Leave space between ${item.label.toLowerCase()} and ${other.label.toLowerCase()}.`;
       }
       if (!placed(item) || !["seating", "shop", "stall"].includes(item.type)) continue;
-      const gate = gates.find(gate => overlaps(item, {...gate, z: 11.6, depth: 6.5, offsetZ: 0, width: 18.9}, .12));
+      const gate = gates.find(gate => overlaps(item, gate, .12));
       if (gate) return `Keep ${gate.label.toLowerCase()}'s boarding lounge clear.`;
     }
     for (const obstacle of furniture.filter(({type, id}) => (type === "partition" || type === "plant") && placements[id])) {
       if (sorted.some(station => overlaps(obstacle, station, .15))) return "Keep the check-in and screening queues clear.";
-      if (gates.some(gate => overlaps(obstacle, {...gate, z: 11.6, depth: 6.5, offsetZ: 0, width: 18.9}, .15))) {
+      if (gates.some(gate => overlaps(obstacle, gate, .15))) {
         return "Keep the boarding areas clear.";
       }
     }
@@ -659,8 +723,7 @@ const airportLayouts = (() => {
       }
     }
     for (const gate of gates.filter(({id}) => placements[id])) {
-      const lounge = {...gate, z: 11.6, depth: 6.5, offsetZ: 0, width: 18.9};
-      const obstruction = furniture.find(item => ["seating", "shop", "stall"].includes(item.type) && overlaps(item, lounge, .12));
+      const obstruction = furniture.find(item => ["seating", "shop", "stall"].includes(item.type) && overlaps(item, gate, .12));
       if (obstruction) return `Move ${obstruction.label.toLowerCase()} to make room for ${gate.label.toLowerCase()}'s boarding lounge.`;
     }
     return "";
@@ -681,14 +744,19 @@ const airportLayouts = (() => {
         placements[id].removed = true;
       }
       if (Number.isInteger(position.turn) && position.turn >= 0 && position.turn < 4) placements[id].turn = position.turn;
-      if (Object.hasOwn(gateLayoutsForSeats, position.seating)) placements[id].seating = position.seating;
+      if (id === "cafe" && position.turn % 2) return undefined;
+      if (Object.hasOwn(id === "cafe" ? cafeLayouts : gateLayoutsForSeats, position.seating)) placements[id].seating = position.seating;
       if (drawn.test(id)) {
         if (!Number.isFinite(position.endX) || !Number.isFinite(position.endZ)) return undefined;
         placements[id].endX = position.endX;
         placements[id].endZ = position.endZ;
       }
     }
-    return Object.keys(placements).length && !placementProblem(withUpgrades(purchased, {placements})) ? placements : undefined;
+    if (!Object.keys(placements).length) return undefined;
+    // The fixed counter had no collision checks. Restore those drafts intact and flag
+    // any overlap in the editor before applying the next change.
+    const layout = withUpgrades(purchased, {placements});
+    return placementProblem(layout, {legacyCafe: !placements.cafe}) ? undefined : placements;
   }
 
   function placementsForUpgrade(purchased, placements, type) {
@@ -801,6 +869,6 @@ const airportLayouts = (() => {
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing,
     placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
-    findAvailablePlacement, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, rotateOffset,
+    findAvailablePlacement, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

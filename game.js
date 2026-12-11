@@ -464,7 +464,7 @@
       createLabel("ENTRANCE", -2.2, 1.1, entranceZ + 3.15, "entrance"),
       createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
       createLabel("BAGGAGE CLAIM", ...airport.baggageClaim.label, "baggageClaim"),
-      createLabel("CAFÉ", -26, 1.84, 19.05, "cafe"),
+      ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
       ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, 16.55, "sharedSeats")] : []),
       ...(restroomLabel ? [createLabel("TOILETS", ...restroomLabel)] : []),
       createLabel("SECURITY", bankCenter("security"), 2.75, security.exitZ, "security"),

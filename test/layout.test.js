@@ -172,3 +172,77 @@ test("independent taxiway and runway link positions survive saves", () => {
   assert.deepEqual([airport.taxiwayZ, airport.westLinkX, airport.eastLinkX], [-25.2, -41.4, 42.6]);
   assert.equal(airport.terminalScene().filter(({stationId}) => stationId?.startsWith("taxi-link-")).length, 2);
 });
+
+test("compact and open gates release usable floor while keeping aircraft clearance", () => {
+  const bench = {"extra-seating-1": {x: 8.25, z: 12}};
+  assert.match(placementProblem(withUpgrades({}, {placements: bench})), /boarding lounge/);
+  for (const [seating, width, seats] of [["compact", 13.7, 12], ["open", 8.6, 0]]) {
+    const placements = move({}, bench, "A02", {seating});
+    const restored = readPlacements({}, placements);
+    assert.ok(restored);
+    const layout = withUpgrades({}, {placements: restored});
+    const gate = planningItems(layout).find(item => item.id === "A02");
+    assert.ok(Math.abs(gate.width - width) < 1e-8);
+    assert.equal(gate.stand.width, 21.4);
+    const airport = createAirport(layout);
+    const {left, right} = airport.gates[1].lounge;
+    const queue = createPassengerFlow(airport).create().boarding[1];
+    assert.equal(queue.spots.seats.length, seats);
+    assert.ok(queue.spots.standing.length > 0);
+    for (const spot of [...queue.spots.seats, ...queue.spots.standing]) {
+      assert.ok(spot.position[0] >= left && spot.position[0] <= right);
+      assert.ok(spot.aisleX >= left && spot.aisleX <= right);
+    }
+    assert.ok(queue.points.at(-1)[0] < right);
+    const crowded = move({}, placements, "A01", {x: -20});
+    assert.match(placementProblem(withUpgrades({}, {placements: crowded})), /aircraft clearance/);
+  }
+});
+
+test("the café moves and rotates as one unit with its seats, label and access aisle", () => {
+  const original = withUpgrades({});
+  assert.equal(original.cafe.tables.length, 5);
+  const blocked = move({}, {}, "cafe", {turn: 2});
+  assert.match(placementProblem(withUpgrades({}, {placements: blocked})), /potted plant/);
+  const moved = move({}, blocked, "cafe", {x: -21.4, seating: "compact"});
+  const restored = readPlacements({}, moved);
+  assert.ok(restored);
+  const layout = withUpgrades({}, {placements: restored});
+  assert.equal(layout.cafe.tables.length, 3);
+  assert.ok(layout.cafe.width < original.cafe.width);
+  const airport = createAirport(layout);
+  assert.equal(airport.terminalScene().filter(model => model.stationId === "cafe").length, 4);
+  assert.equal(airport.terminalPaths.cafeLabel[0], -21.4);
+  const flow = createPassengerFlow(airport).create();
+  assert.equal(flow.cafe.length, 6);
+  for (const seat of flow.cafe) {
+    assert.ok(Math.abs(seat.position[0] - layout.cafe.x) < layout.cafe.width / 2);
+    assert.ok(Math.abs(seat.aisleZ - layout.cafe.z) <= layout.cafe.depth / 2 + 1e-8);
+    assert.ok(seat.doorX < layout.cafe.x - layout.cafe.width / 2);
+  }
+  const removed = move({}, moved, "cafe", {removed: true});
+  const empty = createAirport(withUpgrades({}, {placements: readPlacements({}, removed)}));
+  assert.equal(empty.terminalPaths.cafeLabel, null);
+  assert.equal(empty.terminalPaths.cafeSeats.length, 0);
+});
+
+test("the standard café retains customised and removed tables from old saves", () => {
+  const saved = {"cafe-table-1": {x: -30.8, z: 24.25, turn: 1}, "cafe-table-4": {x: -20, z: 23.35, removed: true}};
+  const placements = readPlacements({}, saved);
+  assert.ok(placements);
+  const layout = withUpgrades({}, {placements});
+  assert.equal(layout.cafe.tables.length, 4);
+  assert.equal(layout.cafe.tables[0].turn, 1);
+  const moved = move({}, placements, "cafe", {x: -25.6});
+  const next = withUpgrades({}, {placements: readPlacements({}, moved)});
+  assert.ok(Math.abs(next.cafe.tables[0].x + 31.4) < 1e-8);
+});
+
+test("an old counter overlap is flagged for editing without erasing the saved airport", () => {
+  const saved = {"plant-new-1": {x: -29.2, z: 20}, "check-in-1": {x: 2.85, z: 21.25}};
+  const placements = readPlacements({}, saved);
+  assert.equal(JSON.stringify(placements), JSON.stringify(saved));
+  assert.match(placementProblem(withUpgrades({}, {placements})), /café counter/);
+  const cleared = move({}, placements, "plant-new-1", {x: -23, z: 26.5});
+  assert.equal(placementProblem(withUpgrades({}, {placements: cleared})), "");
+});
