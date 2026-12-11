@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
   <link rel="stylesheet" href="styles.css?v=56">
-  <script defer src="renderer.js?v=3"></script>
+  <script defer src="renderer.js?v=4"></script>
   <script defer src="layout.js?v=25"></script>
   <script defer src="airport.js?v=45"></script>
   <script defer src="passengers.js?v=56"></script>
   <script defer src="baggage.js?v=25"></script>
-  <script defer src="terminal-planner.js?v=8"></script>
-  <script defer src="game.js?v=112"></script>
+  <script defer src="terminal-planner.js?v=12"></script>
+  <script defer src="game.js?v=114"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -254,6 +254,7 @@
     <div class="time-controls" role="group" aria-label="Simulation time controls">
       <button type="button" id="pause-toggle" aria-label="Pause simulation" title="Pause or resume (Space)"><svg class="icon"><use id="pause-icon" href="#pause"/></svg></button>
       <button type="button" id="fast-forward-toggle" aria-label="Fast-forward" aria-pressed="false" title="Fast-forward"><svg class="icon" aria-hidden="true"><use href="#fast-forward"/></svg></button>
+      <button type="button" id="debug-skip-day" aria-label="Skip day (debug)" title="Debug: jump to curfew and open the shift report" hidden>Skip day</button>
     </div>
     <div class="event"><svg class="icon"><use href="#info"/></svg><span id="event" role="status">Terminal open. Passengers are arriving.</span></div>
   </footer>

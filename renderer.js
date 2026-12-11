@@ -276,7 +276,7 @@ const world = (() => {
     function draw(objects, uniform, shadows) {
       let bound = null;
       for (const object of objects) {
-        if (shadows && object.castShadow === false) continue;
+        if (object.pickOnly || (shadows && object.castShadow === false)) continue;
         const drawable = meshes.get(object.mesh) || upload(object.mesh);
         if (drawable !== bound) gl.bindVertexArray(drawable.vao);
         bound = drawable;
@@ -352,7 +352,8 @@ const world = (() => {
         }
       }
       if (!hit) return null;
-      if (renderedObjects.some(object => !object[key] && !object.guide && rayDepth(object, origin, depth) > depth)) return null;
+      if (renderedObjects.some(object => !object[key] && !object.guide && !object.pickOnly &&
+        rayDepth(object, origin, depth) > depth)) return null;
       return hit;
     }
 

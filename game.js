@@ -9,6 +9,8 @@
   const startingAircraft = [{gate: 0, aircraft: {airline: 0}}];
   const saveNamespace = document.documentElement.dataset.saveNamespace;
   const progressKey = "airport-ops-opening-v1" + (saveNamespace ? "-" + saveNamespace : "");
+  const debugSkipDay = $("#debug-skip-day");
+  const debugEnabled = saveNamespace === "preview" || ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   const autosaveInterval = 10;
   const baseOperatingRate = 8;
   const staffingRates = {checkIn: 10, security: 15};
@@ -1297,6 +1299,7 @@
     const fastForward = $("#fast-forward-toggle");
     fastForward.disabled = complete;
     fastForward.setAttribute("aria-pressed", String(!complete && state.speed === fastForwardSpeed));
+    debugSkipDay.disabled = complete;
     const terminalOpen = state.view === "terminal";
     const scheduleOpen = state.view === "schedule";
     const flightsOpen = state.view === "flights";
@@ -2503,6 +2506,12 @@
     paint();
     saveShift();
   });
+  debugSkipDay.hidden = !debugEnabled;
+  debugSkipDay.addEventListener("click", () => {
+    if (!debugEnabled || shiftComplete()) return;
+    state.now = curfewAt;
+    closeAtCurfew();
+  });
   function zoom(factor, anchor) {
     if (!renderer) return;
     const {view} = renderer;
@@ -2579,9 +2588,9 @@
       const point = pointers.get(event.pointerId);
       const next = mapPoint(event);
       if (!point) {
-        if (!pointers.size && event.pointerType === "mouse") {
+        if (!pointers.size && event.pointerType !== "touch") {
           if (!plannerPanel.hidden) terminalPlanner.hover(next);
-          else canvas.toggleAttribute("data-aircraft-hover", Boolean(aircraftAt(next, false)));
+          else if (event.pointerType === "mouse") canvas.toggleAttribute("data-aircraft-hover", Boolean(aircraftAt(next, false)));
         }
         return;
       }
@@ -2597,15 +2606,22 @@
         pan(dx / 2, dy / 2);
       } else {
         if (tapOrigin && Math.hypot(dx, dy) < dragThreshold) return;
+        if (tapOrigin && !point.touch && !plannerPanel.hidden) point.draggingStation = terminalPlanner.pickUp(tapOrigin);
         tapOrigin = null;
-        pan(dx, dy);
+        if (point.draggingStation) terminalPlanner.hover(next);
+        else pan(dx, dy);
       }
       Object.assign(point, next);
     });
     canvas.addEventListener("pointerup", event => {
+      const pointer = pointers.get(event.pointerId);
       if (!pointers.delete(event.pointerId)) return;
       const origin = tapOrigin;
       tapOrigin = null;
+      if (pointer.draggingStation) {
+        if (!plannerPanel.hidden) terminalPlanner.drop(mapPoint(event));
+        return;
+      }
       if (!origin) return;
       const point = mapPoint(event);
       if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold) return;
@@ -2617,6 +2633,7 @@
       if (state.flights.some(flight => flight.id === flightId)) selectFromMap(flightId);
     });
     function cancelPointer(event) {
+      if (!plannerPanel.hidden && pointers.get(event.pointerId)?.draggingStation) terminalPlanner.cancelPlacement();
       if (pointers.delete(event.pointerId)) tapOrigin = null;
     }
     canvas.addEventListener("pointercancel", cancelPointer);

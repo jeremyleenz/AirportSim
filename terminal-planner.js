@@ -14,20 +14,27 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const gridOriginX = starter.checkIn.banks[0].x;
   const gridStepX = .6, gridStepZ = .5;
   const {floor} = starter.terminal;
+  const lift = .9;
   const {Mesh} = world;
-  const stationsOutline = {
-    checkIn: [2.15, 1.23, "#14755b"],
-    security: [3.35, 3.90, "#2b5b87"]
+  const equipmentSizes = {
+    checkIn: [2.15, 1.23],
+    security: [3.35, 3.90]
   };
-  const targetOutlines = Object.fromEntries(Object.entries(stationsOutline).map(([type, [width, depth]]) => {
+  const stationFootprints = Object.fromEntries(Object.entries(equipmentSizes).map(([type, [width, depth]]) => {
     const {front, width: queueWidth, deskZ, checkpointZ} = starter[type];
     const tail = front - (deskZ ?? checkpointZ) + (queueRows - 1) * queueSpacing + .18;
-    const outline = color => stationOutline(new Mesh(), 0, (tail - depth / 2) / 2,
-      Math.max(width, queueWidth + .32), tail + depth / 2, .14, floor + .091, color);
-    return [type, {available: outline("#ffb74a"), blocked: outline("#d0604d")}];
+    const centerZ = (tail - depth / 2) / 2;
+    const footprintWidth = Math.max(width, queueWidth + .32);
+    const footprintDepth = tail + depth / 2;
+    const height = floor + .091;
+    const halfWidth = footprintWidth / 2, back = -depth / 2;
+    const corners = [[-halfWidth, back], [halfWidth, back], [halfWidth, tail], [-halfWidth, tail], [-halfWidth, back]];
+    const outline = color => new Mesh().path(corners, .14, height, color);
+    const pickup = new Mesh().rect(0, height, centerZ, footprintWidth, footprintDepth, "#ffffff");
+    return [type, {available: outline("#ffb74a"), blocked: outline("#d0604d"), pickup}];
   }));
   let upgrades, applied, draft, history, selected, placing;
-  let drawnDraft, airportObjects, sceneObjects, guides, heldMesh, pointerPosition, focus;
+  let drawnDraft, airportObjects, sceneObjects, heldMesh, grabbedPosition, heldOffset, dropPreview, focus;
 
   function load(opening, dayLabel) {
     upgrades = opening.upgrades;
@@ -49,32 +56,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function draw() {
-    const objects = [...sceneObjects, guides];
+    const objects = [...sceneObjects];
     if (heldMesh) {
-      const {x, z, blocked} = pointerPosition ?? selected;
-      const mesh = targetOutlines[selected.type][blocked ? "blocked" : "available"];
+      const {x, z, blocked} = dropPreview;
+      const mesh = stationFootprints[selected.type][blocked ? "blocked" : "available"];
       objects.push({mesh, x, z, castShadow: false, guide: true});
-      objects.push({mesh: heldMesh, x: x - selected.x, y: .9, z: z - selected.z, guide: true});
+      objects.push({mesh: heldMesh, ...heldOffset, y: lift, guide: true});
     }
     renderer.render(objects, focus);
     focus = undefined;
-  }
-
-  function stationOutline(mesh, x, z, width, depth, weight, height, color) {
-    const left = x - width / 2, right = x + width / 2, back = z - depth / 2, front = z + depth / 2;
-    return mesh.path([[left, back], [right, back], [right, front], [left, front], [left, back]], weight, height, color);
-  }
-
-  function drawGuides(facilities) {
-    const markers = new Mesh();
-    const y = floor + .055;
-    for (const {id, type, x, z} of facilities) {
-      const [width, depth, color] = stationsOutline[type];
-      const active = id === selected?.id;
-      if (placing && active) continue;
-      stationOutline(markers, x, z, width, depth, active ? .15 : .11, y, active ? "#e99827" : color);
-    }
-    return {mesh: markers, castShadow: false, guide: true};
   }
 
   function paint(message = "", rejected = false) {
@@ -85,16 +75,18 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     select.value = selected?.id ?? "";
     canvas.toggleAttribute("data-placing", placing);
     canvas.removeAttribute("data-station-hover");
-    if (!placing) pointerPosition = null;
+    if (!placing) grabbedPosition = heldOffset = dropPreview = null;
     cancel.hidden = !placing;
     const issue = placementProblem(layout);
     if (drawnDraft !== draft) {
-      airportObjects = createAirport(layout).terminalScene();
+      const pickupAreas = facilities.map(({id, type, x, z}) => ({
+        mesh: stationFootprints[type].pickup, x, z, stationId: id, pickOnly: true
+      }));
+      airportObjects = [...createAirport(layout).terminalScene(), ...pickupAreas];
       drawnDraft = draft;
     }
     heldMesh = placing ? airportObjects.find(object => object.stationEquipment && object.stationId === selected.id).mesh : null;
     sceneObjects = placing ? airportObjects.filter(object => object.stationId !== selected.id) : airportObjects;
-    guides = drawGuides(facilities);
     requestRender();
     for (const button of nudgeButtons) button.disabled = !selected || (Boolean(button.dataset.moveZ) && selected.type === "security");
     undo.disabled = history.length === 0;
@@ -172,10 +164,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   });
 
   function tap(point, touch) {
-    if (placing) {
-      move(updatePointer(point));
-      return;
-    }
+    if (placing) drop(point);
+    else pickUp(point, touch);
+  }
+
+  function pickUp(point, touch = false) {
+    if (placing) return true;
     const {x, y} = point;
     let id = renderer.pickStation(x, y);
     if (!id && touch) {
@@ -184,25 +178,37 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         if (id) break;
       }
     }
-    if (!id) return;
+    if (!id) return false;
+    grabbedPosition = floorPosition(point);
     select.value = id;
     placing = true;
     paint();
+    updatePointer(point);
+    return true;
+  }
+
+  function drop(point) {
+    if (placing) move(updatePointer(point));
   }
 
   function updatePointer(point) {
     const floorPoint = floorPosition(point);
+    const targetX = selected.x + (floorPoint.x - grabbedPosition.x);
+    const targetZ = selected.z + (floorPoint.z - grabbedPosition.z);
+    // Project at the lifted model's height so the original grab point stays under the cursor.
+    const [heldX, , heldZ] = renderer.pointOnPlane(point.x, point.y, floor + lift);
+    heldOffset = {x: heldX - grabbedPosition.x, z: heldZ - grabbedPosition.z};
     const {left, right, back, front} = planningAreas[selected.type];
     const depthMargin = selected.type === "security" ? .75 : .25;
-    const outside = floorPoint.x < left || floorPoint.x > right ||
-      floorPoint.z < back - depthMargin || floorPoint.z > front + depthMargin;
-    const x = snapCoordinate(floorPoint.x, gridOriginX, gridStepX, left, right);
-    const z = snapCoordinate(floorPoint.z, back, gridStepZ, back, front);
+    const outside = targetX < left || targetX > right ||
+      targetZ < back - depthMargin || targetZ > front + depthMargin;
+    const x = snapCoordinate(targetX, gridOriginX, gridStepX, left, right);
+    const z = snapCoordinate(targetZ, back, gridStepZ, back, front);
     const placement = outside ? null : {x, z};
-    if (pointerPosition?.x !== x || pointerPosition.z !== z || pointerPosition.outside !== outside) {
-      pointerPosition = {x, z, outside, blocked: Boolean(placementIssue(placement))};
-      requestRender();
+    if (dropPreview?.x !== x || dropPreview.z !== z || dropPreview.outside !== outside) {
+      dropPreview = {x, z, outside, blocked: Boolean(placementIssue(placement))};
     }
+    requestRender();
     return placement;
   }
 
@@ -218,7 +224,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     canvas.removeAttribute("data-placing");
     canvas.removeAttribute("data-station-hover");
     panel.hidden = true;
-    drawnDraft = airportObjects = sceneObjects = guides = heldMesh = pointerPosition = focus = undefined;
+    drawnDraft = airportObjects = sceneObjects = heldMesh = grabbedPosition = heldOffset = dropPreview = focus = undefined;
   }
 
   for (const button of nudgeButtons) {
@@ -251,5 +257,5 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     paint("Layout saved for the next shift.");
     panel.querySelector("#planner-title").focus();
   });
-  return {load, close, fit, draw, tap, hover, cancelPlacement};
+  return {load, close, fit, draw, tap, pickUp, drop, hover, cancelPlacement};
 }
