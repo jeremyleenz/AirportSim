@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=56">
+  <link rel="stylesheet" href="styles.css?v=59">
   <script defer src="renderer.js?v=4"></script>
-  <script defer src="layout.js?v=25"></script>
-  <script defer src="airport.js?v=45"></script>
-  <script defer src="passengers.js?v=56"></script>
+  <script defer src="layout.js?v=28"></script>
+  <script defer src="airport.js?v=48"></script>
+  <script defer src="passengers.js?v=58"></script>
   <script defer src="baggage.js?v=25"></script>
-  <script defer src="terminal-planner.js?v=12"></script>
-  <script defer src="game.js?v=114"></script>
+  <script defer src="terminal-planner.js?v=16"></script>
+  <script defer src="game.js?v=117"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,6 +32,18 @@
     <symbol id="terminal" viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13M2 21h20M8 21v-6h8v6M8 10h.01m4 0h.01m4 0h.01"/></symbol>
     <symbol id="timetable" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18m-12 4h1m4 0h1m-6 4h1m4 0h1"/></symbol>
     <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <symbol id="tool-back" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+    <symbol id="tool-undo" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10q7 0 7 8"/></symbol>
+    <symbol id="tool-redo" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m5-6H10q-7 0-7 8"/></symbol>
+    <symbol id="tool-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="tool-select" viewBox="0 0 24 24"><path d="M4 3l16 9-7 1 4 7-3 1-4-7-5 5z"/></symbol>
+    <symbol id="tool-build" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5m-9 5v9M7 5.7l9 5"/></symbol>
+    <symbol id="tool-wall" viewBox="0 0 24 24"><path d="M2 5h20v15H2zM2 10h20M2 15h20M8 5v5m8 0v5m-8 0v5"/></symbol>
+    <symbol id="tool-trash" viewBox="0 0 24 24"><path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7"/></symbol>
+    <symbol id="tool-move" viewBox="0 0 24 24"><path d="M2 12h20M12 2v20M5 9l-3 3 3 3m14-6 3 3-3 3M9 5l3-3 3 3M9 19l3 3 3-3"/></symbol>
+    <symbol id="tool-rotate" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10a8.3 8.3 0 1 0 0 5"/></symbol>
+    <symbol id="tool-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="tool-edit" viewBox="0 0 24 24"><path d="M4 16 16 4l4 4L8 20H4zm9-9 4 4"/></symbol>
   </svg>
   <header class="topbar">
     <div class="header-airport">
@@ -77,6 +89,7 @@
         <div class="zoom-group">
           <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg class="icon"><use href="#plus"/></svg></button>
           <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg class="icon"><use href="#minus"/></svg></button>
+          <button type="button" id="planner-terminal" title="Zoom to terminal" aria-label="Zoom to terminal" hidden><svg class="icon" aria-hidden="true"><use href="#terminal"/></svg></button>
           <button id="reset-view" title="Fit airport in view" aria-label="Fit airport in view"><svg class="icon"><use href="#focus"/></svg></button>
         </div>
         <div class="map-hint">Drag to pan <b>·</b> <span class="desktop-zoom-hint">Scroll to zoom</span><span class="touch-zoom-hint">Pinch to zoom</span></div>
@@ -207,36 +220,64 @@
       </div>
     </aside>
     <aside id="terminal-planner" class="terminal-planner" aria-labelledby="planner-title" hidden>
-      <div class="report-head">
-        <div><p id="planner-opening"></p><h2 id="planner-title" tabindex="-1">Terminal layout</h2></div>
-        <button type="button" class="dialog-close" id="close-planner">Back</button>
-      </div>
-      <div class="planner-body">
-        <p class="detail-copy">Pick up a desk or lane on the 3D map, then choose its new spot.</p>
-        <div class="planner-message">
-          <p id="planner-feedback" class="detail-copy" role="status"></p>
-          <button type="button" class="secondary" id="planner-cancel-placement" hidden>Cancel placement</button>
+      <header class="planner-header">
+        <button type="button" id="close-planner" title="Back to shift report" aria-label="Back to shift report" ><svg class="icon" aria-hidden="true"><use href="#tool-back"/></svg></button>
+        <div class="planner-name"><h2 id="planner-title" tabindex="-1">Terminal layout</h2><p id="planner-opening"></p></div>
+        <div class="planner-history">
+          <button type="button" id="planner-undo" title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" ><svg class="icon" aria-hidden="true"><use href="#tool-undo"/></svg></button>
+          <button type="button" id="planner-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)" ><svg class="icon" aria-hidden="true"><use href="#tool-redo"/></svg></button>
         </div>
         <dl class="planner-metrics">
-          <div class="detail-stat"><dt>Move cost</dt><dd>$0</dd></div>
+          <div><dt>Draft cost</dt><dd id="planner-cost"></dd></div>
+          <div><dt>Remaining</dt><dd id="planner-budget"></dd></div>
         </dl>
-        <details class="planner-keyboard">
-          <summary>Move with buttons</summary>
-          <label for="planner-facility">Facility to move
-            <select id="planner-facility"></select>
-          </label>
-          <div class="planner-moves" role="group" aria-label="Move selected facility">
-            <button type="button" class="secondary" data-move-x="-1">West</button>
-            <button type="button" class="secondary" data-move-x="1">East</button>
-            <button type="button" class="secondary" data-move-z="-1">Gates</button>
-            <button type="button" class="secondary" data-move-z="1">Entrance</button>
+        <button type="button" id="planner-apply" title="Apply layout for the next shift" ><svg class="icon" aria-hidden="true"><use href="#tool-check"/></svg>Apply<span> layout</span></button>
+      </header>
+      <p id="planner-funds" role="status" hidden></p>
+      <div id="planner-tip" hidden></div>
+      <div id="planner-pin" hidden></div>
+      <section id="planner-inspector" aria-labelledby="planner-selection" hidden>
+        <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
+        <div class="planner-selection-actions">
+          <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
+          <button type="button" id="planner-rotate" title="Rotate (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+          <button type="button" id="planner-focus" title="Focus on item" ><svg class="icon" aria-hidden="true"><use href="#focus"/></svg>Focus</button>
+          <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
+        </div>
+        <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
+      </section>
+      <div class="planner-bottom">
+        <div class="planner-message">
+          <p id="planner-feedback" role="status"></p>
+          <button type="button" id="planner-turn" title="Rotate (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+          <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
+        </div>
+        <section id="planner-tray" aria-label="Build catalogue" hidden>
+          <div class="planner-row">
+            <div id="planner-categories" role="group" aria-label="Build categories">
+              <button type="button" data-category="terminal">Terminal</button>
+              <button type="button" data-category="amenities">Amenities</button>
+              <button type="button" data-category="scenery">Scenery</button>
+            </div>
+            <button type="button" id="planner-collapse" title="Close catalogue (Esc)" aria-label="Close catalogue (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
           </div>
-        </details>
+          <div id="planner-catalogue"></div>
+        </section>
+        <div id="planner-tools" role="group" aria-label="Layout tools">
+          <button type="button" id="planner-select" title="Select and move items" ><svg class="icon" aria-hidden="true"><use href="#tool-select"/></svg>Select</button>
+          <button type="button" id="planner-build" title="Build (B)" aria-controls="planner-tray"><svg class="icon" aria-hidden="true"><use href="#tool-build"/></svg>Build</button>
+          <button type="button" id="planner-draw-wall" title="Draw wall (W)" ><svg class="icon" aria-hidden="true"><use href="#tool-wall"/></svg>Walls</button>
+          <button type="button" id="planner-demolish" title="Remove items (X)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
+        </div>
       </div>
-      <div class="report-actions between-shifts">
-        <button type="button" id="planner-undo" class="secondary" disabled>Undo move</button>
-        <button type="button" id="planner-apply" class="primary" disabled>Apply layout</button>
-      </div>
+      <dialog id="planner-discard" aria-labelledby="discard-title">
+        <h2 id="discard-title">Discard this draft?</h2>
+        <p>Leaving now will lose your unapplied changes. Your last saved layout will stay in place.</p>
+        <form method="dialog">
+          <button value="keep" autofocus>Keep editing</button>
+          <button value="discard">Discard draft</button>
+        </form>
+      </dialog>
     </aside>
   </main>
   <footer class="bottom-bar">

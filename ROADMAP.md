@@ -38,19 +38,31 @@ New Queenstown signings require at least 90% average passenger satisfaction acro
 
 Tomorrow’s schedule shows the next day’s base pattern and active routes. Players can preview an unsigned route in that timetable before signing. Contract flights keep their advertised times across the three base timetable patterns.
 
-## 5. Add airport layout customisation
+## 5. Build the terminal editor (in progress)
 
-The first release adds grid-snapped placement between shifts. Players pick up a desk or lane with its queue on the 3D map and set it down in a compatible spot along the screening wall. The footprint shows where the station will land on the invisible grid. Players can draft several moves, undo them, and apply valid layouts for free. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path. Queues and passengers use the new positions on the next shift.
+Prioritise the terminal builder before expanding outdoor construction. Players should be able to rearrange a working terminal, understand the effect on passenger routes, and start the next shift with confidence.
 
-Extend planning mode to place new facilities and relocate more of the airport, including gates, baggage carousels, seating, shops, and other amenities. Bring terminal and runway placement into the same mode as those expansions become available.
+### Available in the layout planner
 
-Let players choose where the exterior walls go and move them outward on the layout grid to expand the terminal. Let them also reposition the interior walls on both sides of security in the same draft as the screening lanes. This gives players control over how much space goes to the public queues and how much goes to the screened concourse.
+Between shifts, players select equipment directly on the 3D map. The inspector offers moving, rotation, and removal where the installed equipment supports it. The landing footprint snaps to the invisible grid. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path.
 
-Let players draft several changes together and check that the resulting layout works before they apply it. Gates need a passenger route and access to the taxiway. Check-in and security need queue space and a route from the public terminal through screening to the gates. Check that the walls keep the public and screened areas separate and that each lane has a clear approach and exit. Carousels need passenger access and a baggage handling connection. Explain which connection or space a placement needs when it cannot be used.
+The Build catalogue shows 3D previews and prices for capacity upgrades, amenities, plants, and trees. Gates offer standard, compact, and open waiting layouts. Players can reposition the runway, main taxiway and both runway links, along with the ATC tower, access road, car park, trees, lights, and planters. Additional terminals and runways are later expansions.
 
-Show the cost before players apply a change. Let them undo moves so they can try different placements and recover from an accidental tap on mobile. Let players see the effects during the next shift, such as shorter walks to gates or less congestion around check-in.
+Players draw new wall segments by setting two endpoints on the map. They can redraw exterior sides to expand the terminal and adjust the screening boundary with its lanes. The entrance aisle stays open. Drawn walls keep openings for circulation, and passengers route around them.
 
-Extend the browser save to cover every facility and wall the player can place or move. Save the terminal footprint, facility and wall positions, and updated treasury when the player applies the layout, and restore that layout on reopening.
+The planner checks the draft for gate and taxiway clearance, space for check-in queues, clear approaches and exits at screening, and access to the carousels and amenities. It keeps the public and screened areas separate and explains when a placement blocks the space a facility needs.
+
+Players can draft several changes together, undo and redo edits, and see the total cost and remaining funds before applying. Leaving with an unapplied draft prompts for confirmation. Existing equipment moves are free. Construction includes new facilities, terminal floor area, drawn walls, and relocations of screening and airfield infrastructure. The next shift uses the new positions, and the report can show the average walk through screening.
+
+Applying a layout saves the changed positions, capacity upgrades, and updated treasury together. Reopening the game restores the layout. Layouts saved by the first desk-and-lane planner continue to work.
+
+### Next steps in priority order
+
+1. **Terminal building fundamentals.** Add duplication. Refine selection, movement, rotation, deletion and invisible grid snapping on desktop and touch. Make it easy to pan across a busy terminal without picking up equipment by accident.
+2. **Rooms and walls.** Let players draw rooms, place doors and choose flooring. Preview the full footprint and cost of a terminal expansion before applying it.
+3. **Passenger flow.** Show queue space, accessible routes, congestion and blocked paths while building. Highlight where a passenger would get stuck and show how an edit changes the route.
+4. **Furniture and decoration.** Allow individual seats to be placed independently of gates. Extend the current stall, kiosk and plant tools with more toilet fixtures, shops, signs and decorations. Show which items passengers can reach.
+5. **Airport grounds.** Once terminal editing works well, move the existing runway, taxiway, tower, road and parking controls into a separate mode. Keep the terminal as the default editing area and preserve outdoor layouts in existing saves.
 
 ## 6. Expand airline contracts and airport capacity
 
@@ -64,7 +76,7 @@ Measure passenger satisfaction across the whole shift using queue waits, departu
 
 Passengers already use the café, shared seating, and toilets. Future upgrades give players more control over amenity capacity and placement and make the effects visible during a shift.
 
-Start with a small **retail kiosk**. Use existing passenger wait time to test spending and concession revenue before developing a full restaurant.
+Use the placeable **retail kiosk** and existing passenger wait time to test spending and concession revenue before developing a full restaurant.
 
 - **Restaurants** once the spending model supports a fuller food and drink service.
 - **Additional shared seating** once passenger satisfaction has a clear effect on gameplay. Let players place seats in accessible waiting areas and see where passengers use them.
