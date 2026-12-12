@@ -6,7 +6,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const {Mesh} = world;
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
-  const keep = control("keep");
+  const keep = control("keep"), securityWarning = control("security-warning");
   const resizeHandle = control("resize"), expand = control("expand"), shrink = control("shrink");
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
   const moveButton = control("move"), rotateButton = control("rotate"), removeButton = control("remove");
@@ -97,12 +97,24 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       : mesh.rect(offsetX, height, offsetZ, width, depth, "#ffffff");
   }
 
+  function bypassGuide(path) {
+    const points = path.map(([x, , z]) => [x, z]);
+    const red = "#e84138", border = "#fff0dc";
+    const mesh = new Mesh().path(points, .5, floor + .10, border).path(points, .29, floor + .12, red);
+    for (const [x, z] of [points[0], points.at(-1)]) {
+      mesh.ring(x, floor + .13, z, .65, .65, .02, border);
+      mesh.ring(x, floor + .16, z, .48, .48, .02, red);
+    }
+    return {mesh, guide: true, castShadow: false};
+  }
+
   function draw() {
     // Build at most one new scene per frame, even with high-frequency pointer events.
     if (wallTool?.resize && wallPreview) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene();
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
+    if (draft.bypass) objects.push(draft.bypass);
     if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
       if (!dropPreview.outside) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
@@ -388,7 +400,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         return button;
       }));
     }
-    const issue = draft.issue ??= placementProblem(draft.layout);
+    const issue = draft.issue ??= placementProblem(draft.layout, {
+      onBypass(path) { draft.bypass = bypassGuide(path); }
+    });
+    // Keep the problem visible even while removal and wall drawing show their own instructions.
+    securityWarning.hidden = !draft.bypass;
+    securityWarning.textContent = draft.bypass ? issue : "";
+    apply.title = issue || "Apply layout for the next shift";
     draftCost = constructionCost(applied, draft);
     paintCatalogue();
     const shortfall = draftCost > 0 ? Math.max(0, draftCost - budget) : 0;
@@ -406,7 +424,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       : demolish ? "Select items to remove"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
       : tray.hidden ? "Select an item · Drag anywhere to pan" : "";
-    setMessage(message || (busy ? hint : issue || hint), rejected || Boolean(!message && !busy && issue));
+    const blocking = !draft.bypass && !busy && issue;
+    setMessage(message || blocking || hint, rejected || Boolean(!message && blocking));
     requestRender();
   }
 
@@ -686,7 +705,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function wallPoint(point) {
     const {x, z} = projectPoint(point);
-    return {x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2};
+    // The exterior rarely falls exactly on the half-metre drawing grid.
+    const {terminal, baggageClaim} = draft.layout;
+    const align = (value, low, high) => Math.abs(value - low) <= .55 ? low
+      : Math.abs(value - high) <= .55 ? high : Math.round(value * 2) / 2;
+    return {x: align(x, terminal.left, baggageClaim.outerX), z: align(z, terminal.back, terminal.front)};
   }
 
   function wallAt(point) {

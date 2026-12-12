@@ -595,6 +595,12 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 .planner-selection-actions:not(:has(button:not([hidden]))), #planner-feedback:empty { display: none; }
 #planner-feedback { padding: 4px 9px; text-align: center; }
 #planner-tip, #planner-funds { position: absolute; background: #102027f5; box-shadow: var(--depth); padding: 7px 11px; border-radius: 7px; text-align: center; max-width: min(300px, 80%); }
+#planner-security-warning {
+  position: absolute; top: calc(72px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(520px, 60%); margin: 0; padding: 8px 14px; border-radius: 10px;
+  border: 1px solid #ce706a; background: #43262b; color: #fff0ec; box-shadow: var(--depth);
+  text-align: center; font-size: .91rem; line-height: 1.35; font-weight: 600;
+}
 #planner-funds { top: 70px; right: 12px; }
 #planner-discard { color: var(--light); padding: 22px; width: min(380px, 95vw); }
 #planner-discard::backdrop { background: #08181eb3; }
@@ -608,6 +614,8 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   #planner-title { font-size: 1.06rem; }
   .planner-metrics { gap: 12px; padding-inline: 12px 0; }
   #planner-funds { right: 68px; }
+  #planner-security-warning { left: 8px; transform: none; max-width: calc(100% - 76px); top: calc(84px + env(safe-area-inset-top)); font-size: .82rem; }
+  #planner-funds:not([hidden]) + #planner-security-warning { top: calc(126px + env(safe-area-inset-top)); }
 }
 @media (max-width: 650px) {
   .planner-header { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px; padding: max(5px, env(safe-area-inset-top)) 6px 6px; }

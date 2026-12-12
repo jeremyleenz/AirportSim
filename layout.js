@@ -426,7 +426,7 @@ const airportLayouts = (() => {
     const west = placements["wall-west"]?.x ?? terminal.left;
     const back = placements["wall-back"]?.z ?? terminal.back;
     // Legacy saves moved every station with a single wall coordinate.
-    const wallLevel = (wall, fallback) => wall?.endX === undefined ? wall?.z ?? fallback : wall.baseZ ?? fallback;
+    const wallLevel = (wall, fallback) => wall?.removed || wall?.endX !== undefined ? wall.baseZ ?? fallback : wall?.z ?? fallback;
     const screening = wallLevel(placements["wall-screening"], security.checkpointZ);
     const screeningShift = screening - security.checkpointZ;
     const frontShift = front - terminal.front, backShift = back - terminal.back;
@@ -736,6 +736,15 @@ const airportLayouts = (() => {
 
   const fits = ({x, z}, {left, right, back, front}) => x >= left - 1e-8 && x <= right + 1e-8 && z >= back - 1e-8 && z <= front + 1e-8;
 
+  function followEdge(segment, axis, previous, next) {
+    const end = axis === "x" ? "endX" : "endZ";
+    if (segment[axis] === segment[end]) return segment;
+    for (const key of [axis, end]) {
+      if (Math.abs(segment[key] - previous) <= .24) return {...segment, [key]: next};
+    }
+    return segment;
+  }
+
   function movePlacement(layout, item, position) {
     const legacyShift = item.id === "wall-screening" && !item.custom && position.endX === undefined && position.turn === undefined;
     if (!legacyShift && item.type === "partition" && position.endX === undefined) {
@@ -748,6 +757,10 @@ const airportLayouts = (() => {
     // by the same amount, preserving the player's offsets and the applied layout.
     if (item.type === "wall") {
       const delta = position[item.axis] - item[item.axis];
+      // Keep perpendicular dividers joined to the perimeter, including custom checkpoints.
+      for (const wall of layout.interiorWalls) {
+        if (wall.custom) result[wall.id] = followEdge(result[wall.id], item.axis, item[item.axis], position[item.axis]);
+      }
       const attached = item.id === "wall-front" ? ["road", "parking"] :
         item.id === "wall-back" ? ["runway", "taxiway", "tower", "taxi-link-east", "taxi-link-west"] : [];
       for (const id of attached) {
@@ -775,7 +788,7 @@ const airportLayouts = (() => {
 
   // Compile one visibility graph for the floor. Draft validation and passengers
   // use identical wall openings, conveyor footprints and queue approaches.
-  function walkingMap(layout) {
+  function walkingMap(layout, {screeningClosed = false} = {}) {
     const {terminal: {floor, left, back, front}, baggageClaim: {outerX: right}} = layout;
     const point = (x, z) => [x, floor, z];
     const walls = layout.solidWalls.map(({x, z, endX, endZ}) => [Math.min(x, endX) - .24, Math.max(x, endX) + .24,
@@ -804,7 +817,11 @@ const airportLayouts = (() => {
         const near = group.front - (group.deskZ ?? group.checkpointZ);
         block(bank, 0, near + queueDepth / 2 + .12, group.width + .12, queueDepth + .14);
         if (type === "checkIn") block(bank, 0, 0, 1.8, .94);
-        else block(bank, group.belt.offsetX, .32, 1.25, 3.78);
+        else {
+          block(bank, group.belt.offsetX, .32, 1.25, 3.78);
+          // For the public-side search, close only the actual scanner passage.
+          if (screeningClosed) block(bank, group.portalOffsetX, 0, group.portalWidth, .8);
+        }
       }
     }
     const open = ([x, , z]) => x >= left && x <= right && z >= back && z <= front &&
@@ -859,7 +876,56 @@ const airportLayouts = (() => {
       for (let i = target; via[i] >= 0; i = via[i]) path.push(nodes[i]);
       return path.reverse();
     }
-    return {open, route, point};
+    // A partition can divide the public entrance. Sample every open interval across
+    // the threshold, including gaps between the usual passenger spawn points.
+    function publicEntrances() {
+      const cuts = [-9, 9];
+      for (const [l, r, b, f] of walls) {
+        if (b <= front && front <= f) {
+          if (l > -9 && l < 9) cuts.push(l);
+          if (r > -9 && r < 9) cuts.push(r);
+        }
+      }
+      cuts.sort((a, b) => a - b);
+      return cuts.slice(1).map((x, i) => point((cuts[i] + x) / 2, front)).filter(open);
+    }
+    return {open, route, point, publicEntrances};
+  }
+
+  function securityProblem(layout, onBypass) {
+    const {route, point, publicEntrances, open} = walkingMap(layout, {screeningClosed: true});
+    const entrances = publicEntrances();
+    if (!entrances.length) return "Leave a way in through the terminal entrance.";
+    const destinations = layout.gates.map(gate => {
+      const door = localPoint(gate, gateDoor, gateReach + .4);
+      return {id: gate.id, door: point(door.x, door.z)};
+    });
+    // Search the same walkable floor without crossing a scanner, regardless of
+    // which walls are original, drawn by the player, or part of a different room.
+    for (const {door, id} of destinations) {
+      for (const entrance of entrances) {
+        const path = route(entrance, door);
+        if (!path.length) continue;
+        onBypass?.([entrance, ...path]);
+        return "Passengers can reach " + id + " without screening. Block the red route with a wall or scanner.";
+      }
+    }
+    // A backwards lane can look sealed but only lets passengers cross from the gate side.
+    const {security} = layout;
+    const exits = [];
+    for (const lane of security.banks) {
+      const tail = localPoint(lane, 0, security.front - security.checkpointZ + queueDepth + .6);
+      const entry = point(tail.x, tail.z);
+      if (!open(entry) || !entrances.some(start => route(start, entry).length)) continue;
+      const exit = localPoint(lane, security.belt.offsetX + .9, security.exitZ - security.checkpointZ);
+      exits.push(point(exit.x, exit.z));
+    }
+    for (const {door, id} of destinations) {
+      if (!exits.some(exit => route(exit, door).length)) {
+        return "Face a screening lane from the public entrance toward " + id + " and keep its exit clear.";
+      }
+    }
+    return "";
   }
 
   function accessProblem(layout, items) {
@@ -906,7 +972,7 @@ const airportLayouts = (() => {
     return !item.turn ? stationSpacing : item.width + (item.turn === 2 ? 1.6 : 1.2);
   }
 
-  function placementProblem(layout, {legacyCafe = false, draft = false} = {}) {
+  function placementProblem(layout, {legacyCafe = false, draft = false, restoring = false, onBypass} = {}) {
     const {placements, security, terminal} = layout;
     const items = planningItems(layout);
     const placed = item => Boolean(item.custom || placements[item.id] || (item.parent && placements[item.parent]) || (item.blockId && placements[item.blockId]));
@@ -1064,7 +1130,9 @@ const airportLayouts = (() => {
       const obstruction = furniture.find(item => item.type !== "plant" && overlaps(item, gate, .12));
       if (obstruction) return `Move ${obstruction.label.toLowerCase()} to make room for ${gate.label.toLowerCase()}'s boarding lounge.`;
     }
-    return draft ? "" : accessProblem(layout, items);
+    if (draft) return "";
+    // Keep pre-separation saves editable. New drafts must pass both checks before applying.
+    return accessProblem(layout, items) || (restoring ? "" : securityProblem(layout, onBypass));
   }
 
   function readPlacements(purchased, saved) {
@@ -1098,7 +1166,7 @@ const airportLayouts = (() => {
     // The fixed counter had no collision checks. Restore those drafts intact and flag
     // any overlap in the editor before applying the next change.
     const layout = withUpgrades(purchased, {placements});
-    return placementProblem(layout, {legacyCafe: !placements.cafe}) ? undefined : placements;
+    return placementProblem(layout, {legacyCafe: !placements.cafe, restoring: true}) ? undefined : placements;
   }
 
   function placementsForUpgrade(purchased, placements, type) {
@@ -1129,6 +1197,8 @@ const airportLayouts = (() => {
     if (type === "carousel") {
       const layout = withUpgrades(purchased, {placements});
       if (!placementProblem(layout)) return placements;
+      // A carousel search cannot repair a legacy airport with an open checkpoint.
+      if (securityProblem(withUpgrades({...purchased, carousel: undefined}, {placements}))) return null;
       return findAvailablePlacement(purchased, placements, "carousel-2");
     }
     const id = type === "checkIn" ? "check-in-3" : "security-3";
@@ -1189,8 +1259,20 @@ const airportLayouts = (() => {
         ? repeatableAdditions[id.split("-")[0]].price : 0), 0);
     const partitions = draft.layout.drawnWalls.reduce((cost, wall) => {
       const old = applied.placements[wall.id];
-      if (old && !old.removed && old.x === wall.x && old.z === wall.z && old.endX === wall.endX && old.endZ === wall.endZ) return cost;
-      return cost + Math.round(Math.hypot(wall.endX - wall.x, wall.endZ - wall.z) * 180);
+      const length = Math.hypot(wall.endX - wall.x, wall.endZ - wall.z);
+      if (old && !old.removed) {
+        // An attached divider only needs new material along the added floor.
+        const axis = old.x === old.endX ? "z" : "x";
+        const bounds = layout => axis === "z" ? [layout.terminal.back, layout.terminal.front]
+          : [layout.terminal.left, layout.baggageClaim.outerX];
+        const edges = bounds(draft.layout);
+        const resized = bounds(applied.layout).reduce((segment, edge, i) =>
+          edge === edges[i] ? segment : followEdge(segment, axis, edge, edges[i]), old);
+        if (["x", "z", "endX", "endZ"].every(key => resized[key] === wall[key])) {
+          return cost + Math.round(Math.max(0, length - Math.hypot(old.endX - old.x, old.endZ - old.z)) * 180);
+        }
+      }
+      return cost + Math.round(length * 180);
     }, 0);
     const previousItems = planningItems(applied.layout);
     const structural = ["wall-screening", "wall-screened", "runway", "taxiway", "taxi-link-west", "taxi-link-east", "road"].reduce((cost, id) => {

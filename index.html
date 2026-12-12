@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=63">
+  <link rel="stylesheet" href="styles.css?v=65">
   <script defer src="renderer.js?v=5"></script>
-  <script defer src="layout.js?v=36"></script>
+  <script defer src="layout.js?v=38"></script>
   <script defer src="airport.js?v=55"></script>
   <script defer src="passengers.js?v=65"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=25"></script>
+  <script defer src="terminal-planner.js?v=27"></script>
   <script defer src="game.js?v=126"></script>
 </head>
 <body>
@@ -234,6 +234,7 @@
         <button type="button" id="planner-apply" title="Apply layout for the next shift" ><svg class="icon" aria-hidden="true"><use href="#tool-check"/></svg>Apply<span> layout</span></button>
       </header>
       <p id="planner-funds" role="status" hidden></p>
+      <p id="planner-security-warning" role="alert" hidden></p>
       <div id="planner-tip" hidden></div>
       <div id="planner-pin" hidden></div>
       <button type="button" id="planner-resize" title="Drag to resize the terminal" aria-label="Resize terminal wall" hidden>

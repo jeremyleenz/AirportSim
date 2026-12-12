@@ -433,7 +433,10 @@ test("a scanner beyond the original checkpoint does not reserve an aisle back to
     "security-1": {x: 4, z: 15.95, turn: 1},
     "plant-new-1": {x: 2.4, z: 19.3}
   };
-  assert.equal(placementProblem(withUpgrades({}, {placements})), "");
+  const layout = withUpgrades({}, {placements});
+  assert.equal(placementProblem(layout, {draft: true}), "");
+  // The plant is clear, but the old screen still has an unguarded opening.
+  assert.match(placementProblem(layout), /without screening/);
   assert.ok(readPlacements({}, placements));
 });
 
@@ -540,12 +543,17 @@ test("arrivals collect bags from a carousel in the former café and use the exit
   assert.ok(airport.baggageClaim.label[0] < -20);
 });
 
-test("a draft can be emptied and rebuilt without starter rooms, desks or lanes", () => {
+function clearInterior() {
   const empty = {};
   for (const item of planningItems(withUpgrades({}))) {
     if (item.hidden || item.ground || item.type === "wall") continue;
     empty[item.id] = {x: item.x, z: item.z, removed: true};
   }
+  return empty;
+}
+
+test("a draft can be emptied and rebuilt without starter rooms, desks or lanes", () => {
+  const empty = clearInterior();
   const cleared = withUpgrades({}, {placements: empty});
   assert.equal(placementProblem(cleared, {draft: true}), "");
   assert.match(placementProblem(cleared), /at least one/);
@@ -560,6 +568,8 @@ test("a draft can be emptied and rebuilt without starter rooms, desks or lanes",
   assert.ok(saved, placementProblem(withUpgrades({}, {placements})));
   const layout = withUpgrades({}, {placements: saved});
   assert.equal(layout.interiorWalls.length, 0);
+  assert.equal(placementProblem(layout, {draft: true}), "");
+  assert.match(placementProblem(layout), /without screening/);
   assert.equal(layout.checkIn.banks.length, 2);
   assert.equal(layout.security.banks[0].z, 17);
   assert.equal(constructionCost(plan({}, empty), plan({}, saved)), 2 * 110000 + 120000 + 115000 + 4500 + 12000 + 18000 + 3500);
@@ -618,4 +628,54 @@ test("pulling the front wall preserves custom kerb and parking offsets without c
   const restored = move({}, readPlacements({}, placements), "wall-front", {z: 28.91});
   assert.deepEqual({...restored.road}, saved.road);
   assert.deepEqual({...restored.parking}, saved.parking);
+});
+
+test("security separation checks real paths, permits edits and preserves existing layouts", () => {
+  const original = withUpgrades({});
+  assert.equal(placementProblem(original), "");
+  for (const id of ["wall-screening", "wall-security-west", "wall-claim-2"]) {
+    const wall = original.interiorWalls.find(item => item.id === id);
+    const placements = {[id]: {...wall, removed: true}};
+    const draft = withUpgrades({}, {placements});
+    assert.equal(placementProblem(draft, {draft: true}), "");
+    let route;
+    assert.match(placementProblem(draft, {onBypass: path => route = path}), /A01 without screening/);
+    assert.equal(route[0][2], draft.terminal.front);
+    assert.ok(route.length >= 2);
+    assert.ok(readPlacements({}, placements)[id].removed);
+  }
+  const fixed = {"wall-screening": {x: -13.1, z: 20.7, removed: true},
+    "partition-1": {x: -13, z: 20.5, endX: 12.5, endZ: 20.5}};
+  assert.equal(placementProblem(withUpgrades({}, {placements: fixed})), "");
+  const gap = {...fixed, "partition-1": {...fixed["partition-1"], endX: 11.5}};
+  assert.match(placementProblem(withUpgrades({}, {placements: gap})), /without screening/);
+});
+
+test("a custom checkpoint can use multiple lanes or a side wall and must lead toward the gates", () => {
+  const placements = {...clearInterior(),
+    "unit-checkIn-1": {x: 2.5, z: 20.7}, "unit-carousel-1": {x: 15, z: 19.5},
+    "unit-security-1": {x: -3, z: 19.5}, "unit-security-2": {x: -7, z: 19.5},
+    "partition-1": {x: -13, z: 19.5, endX: 12, endZ: 19.5},
+    "partition-2": {x: 12, z: 19.5, endX: 12, endZ: 28.91},
+    "partition-3": {x: -13, z: 19.5, endX: -13, endZ: 28.91}
+  };
+  assert.equal(placementProblem(withUpgrades({}, {placements})), "");
+  const expanded = move({}, placements, "wall-front", {z: 32.91});
+  assert.equal(expanded["partition-2"].endZ, 32.91);
+  assert.equal(expanded["partition-3"].endZ, 32.91);
+  assert.equal(placements["partition-2"].endZ, 28.91);
+  assert.equal(placementProblem(withUpgrades({}, {placements: expanded})), "");
+  assert.equal(constructionCost(plan({}, placements), plan({}, expanded)), 4 * 63 * 220 + 8 * 180);
+  delete placements["unit-security-2"];
+  placements["unit-security-1"] = {x: -13, z: 24, turn: 1};
+  assert.equal(placementProblem(withUpgrades({}, {placements})), "");
+  placements["unit-security-1"].turn = 3;
+  assert.match(placementProblem(withUpgrades({}, {placements})), /Face a screening lane/);
+  placements["unit-security-1"].turn = 1;
+  // A small part of the public doorway is now on the gate side, beyond all spawn points.
+  placements["partition-1"].endX = 8;
+  placements["partition-2"].x = placements["partition-2"].endX = 8;
+  let path;
+  assert.match(placementProblem(withUpgrades({}, {placements}), {onBypass: route => path = route}), /without screening/);
+  assert.ok(path[0][0] > 8);
 });
