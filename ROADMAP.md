@@ -48,7 +48,7 @@ Between shifts, players select equipment directly on the 3D map. A second click 
 
 Clear interior removes the interior in one undoable step and keeps gates with parked aircraft. The Build catalogue shows 3D previews and prices. Players can restore starter equipment for free, buy additional desks, lanes, carousels and amenities, and place them anywhere they fit on the terminal floor. Gates offer standard, compact, and open waiting layouts. Players can reposition the runway, main taxiway and both runway links, along with the ATC tower, access road, car park, trees, lights, and planters. Additional terminals and runways are later expansions.
 
-Players draw walls by setting two endpoints on the map. They can redraw, rotate or remove interior walls, including the original screening and baggage claim partitions. Lanes move independently and create openings where scanners meet a wall. Exterior walls resize the terminal.
+Players draw walls by setting two endpoints on the map. They can redraw, rotate or remove interior walls, including the original screening and baggage claim partitions. Lanes move independently and create openings where scanners meet a wall. Drag an exterior wall handle or use the step controls to resize the terminal. The preview shows dimensions, cost, attached gates and the repositioned road or airfield.
 
 The planner checks the draft for gate and taxiway clearance, space for check-in queues, clear approaches and exits at screening, and access to the carousels and amenities. Players can temporarily remove essential facilities while editing. Before applying, the planner checks for a working set of facilities and walkable routes through the new layout.
 
@@ -59,7 +59,7 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 ### Next steps in priority order
 
 1. **Terminal building fundamentals.** Add duplication. Refine selection, movement, rotation, deletion and invisible grid snapping on desktop and touch.
-2. **Rooms and walls.** Let players draw rooms, place doors and choose flooring. Preview the full footprint and cost of a terminal expansion before applying it.
+2. **Rooms and walls.** Let players draw rooms, place doors and choose flooring.
 3. **Passenger flow.** Show queue space, accessible routes, congestion and blocked paths while building. Highlight where a passenger would get stuck and show how an edit changes the route.
 4. **Furniture and decoration.** Allow individual seats to be placed independently of gates. Extend the current stall, kiosk and plant tools with more toilet fixtures, shops, signs and decorations. Show which items passengers can reach.
 5. **Airport grounds.** Once terminal editing works well, move the existing runway, taxiway, tower, road and parking controls into a separate mode. Keep the terminal as the default editing area and preserve outdoor layouts in existing saves.

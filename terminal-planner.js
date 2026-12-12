@@ -7,6 +7,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
   const keep = control("keep");
+  const resizeHandle = control("resize"), expand = control("expand"), shrink = control("shrink");
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
   const moveButton = control("move"), rotateButton = control("rotate"), removeButton = control("remove");
   const tray = control("tray"), buildButton = control("build"), categories = control("categories");
@@ -20,7 +21,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const lift = .9;
   const protectedTypes = new Set(["wall", "runway", "taxiway", "taxiLink", "road", "parking", "tower"]);
   const orientationHints = {
-    gate: "Move to any exterior wall · Rotate to change sides", wall: "Use Redraw to change the wall.",
+    gate: "Move to any exterior wall · Rotate to change sides", wall: "Drag the arrow or choose Resize",
     partition: "Rotate this segment or redraw its endpoints.", road: "The access road runs along the terminal entrance.",
     taxiway: "The taxiway runs parallel to the runway.", taxiLink: "Links connect the taxiway to the runway.",
     runway: "The runway stays aligned with the taxiway."
@@ -97,7 +98,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function draw() {
-    const objects = [...sceneObjects];
+    // Build at most one new scene per frame, even with high-frequency pointer events.
+    if (wallTool?.resize && wallPreview) {
+      wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene();
+    }
+    const objects = [...(wallPreview?.objects ?? sceneObjects)];
     if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
       if (!dropPreview.outside) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
@@ -107,7 +112,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
           z: (model.z ?? 0) + dz, guide: true});
       }
     }
-    if (wallPreview) {
+    if (selected?.type === "wall" && (!inspector.hidden || wallTool?.resize)) {
+      const item = wallPreview?.edge ?? selected;
+      const {x, z, width, depth, axis} = item;
+      const dx = axis === "z" ? width / 2 : 0, dz = axis === "x" ? depth / 2 : 0;
+      const color = wallPreview?.issue ? "#ff7267" : "#62eeb1";
+      const mesh = new Mesh().line([x - dx, z - dz], [x + dx, z + dz], .42, wallTop(item), color);
+      objects.push({mesh, guide: true, castShadow: false});
+    } else if (wallPreview) {
       const {start, end, issue} = wallPreview;
       const color = issue ? "#d0604d" : "#ffb74a";
       const mesh = start.x === end.x && start.z === end.z ? new Mesh().rect(start.x, floor + .1, start.z, .5, .5, color)
@@ -116,7 +128,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     renderer.render(objects, focus);
     focus = undefined;
-    if (!inspector.hidden) positionPin();
+    if (selected?.type === "wall" && (!inspector.hidden || wallTool?.drag)) positionHandle(wallPreview?.edge ?? selected);
+    else if (!inspector.hidden) positionPin();
   }
 
   function nextNumber(prefix) {
@@ -255,6 +268,22 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     });
   }
 
+  function wallTop(item) {
+    return floor + (item.id === "wall-front" ? .76 : item.id === "wall-back" ? 2.64 : 2.56);
+  }
+
+  function positionHandle(item) {
+    const {axis, x, z} = item;
+    const px = axis === "x" ? x : selectionPoint?.x ?? x;
+    const pz = axis === "z" ? z : selectionPoint?.z ?? z;
+    const [left, top] = renderer.project(px, wallTop(item), pz);
+    const [dx, dy] = renderer.project(px + (axis === "x" ? 1 : 0), wallTop(item), pz + (axis === "z" ? 1 : 0));
+    resizeHandle.hidden = false;
+    resizeHandle.style.left = left + "px";
+    resizeHandle.style.top = top + "px";
+    resizeHandle.querySelector("svg").style.transform = "rotate(" + Math.atan2(dy - top, dx - left) + "rad)";
+  }
+
   function positionPin() {
     const {x, z, offsetX, offsetZ, ground} = selected;
     const anchor = selectionPoint ?? {x: x + offsetX, z: z + offsetZ};
@@ -313,8 +342,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     tip.hidden = pin.hidden = true;
     inspector.hidden = !selected || busy || !tray.hidden;
     control("selection").textContent = selected?.label ?? "";
-    const redraw = selected?.type === "wall" || selected?.type === "partition";
-    moveButton.querySelector("span").textContent = moveButton.title = redraw ? "Redraw" : "Move";
+    const exterior = selected?.type === "wall", redraw = selected?.type === "partition";
+    resizeHandle.hidden = !wallTool?.drag && (!exterior || inspector.hidden);
+    shrink.hidden = expand.hidden = !exterior || inspector.hidden;
+    if (!expand.hidden) {
+      const step = selected.axis === "x" ? gridStepX : gridStepZ;
+      shrink.textContent = "− " + step + " m";
+      expand.textContent = "+ " + step + " m";
+    }
+    moveButton.querySelector("span").textContent = moveButton.title = exterior ? "Resize" : redraw ? "Redraw" : "Move";
     moveButton.querySelector("use").setAttribute("href", redraw ? "#tool-edit" : "#tool-move");
     moveButton.hidden = inspector.hidden;
     rotateButton.hidden = !selected?.rotations || (inspector.hidden && !grab);
@@ -358,13 +394,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const shortfall = draftCost > 0 ? Math.max(0, draftCost - budget) : 0;
     undo.disabled = !history.length;
     redo.disabled = !future.length;
-    apply.disabled = Boolean((!continuing && (grab || wallTool?.start)) || issue || shortfall) || draft === applied;
+    apply.disabled = Boolean((!continuing && (grab || wallTool?.start || wallTool?.resize)) || issue || shortfall) || draft === applied;
     control("cost").textContent = currency.format(draftCost);
     control("budget").textContent = currency.format(budget - draftCost);
     control("budget").toggleAttribute("data-invalid", Boolean(shortfall));
     control("funds").hidden = !shortfall;
     control("funds").textContent = shortfall ? currency.format(shortfall) + " over budget. Undo or remove an item." : "";
-    const hint = grab ? placementHint()
+    const hint = wallTool?.resize ? "Click where the wall should go · Esc to cancel"
+      : grab ? placementHint()
       : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · $180/m")
       : demolish ? "Select items to remove"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
@@ -387,6 +424,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function abandonTool() {
+    handleDrag = null;
+    resizeHandle.hidden = true;
     grab = pending = wallTool = wallPreview = dropPreview = lastPointer = null;
     demolish = false;
     tray.hidden = true;
@@ -510,7 +549,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function beginMove(id, point) {
     const item = placedItems.find(item => item.id === id);
-    if (!item || item.type === "wall" || (point && item.type === "partition")) return false;
+    if (!item || (point && item.type === "partition")) return false;
+    if (item.type === "wall") {
+      startResize();
+      return true;
+    }
     const height = item.ground ? 0 : floor;
     abandonTool();
     selectedId = id;
@@ -552,6 +595,95 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (repeat) startBuild(repeat, true);
   }
 
+  function startResize(drag = null) {
+    wallTool = {resize: true, drag};
+    wallPreview = null;
+    paint();
+    if (!drag) canvas.focus({preventScroll: true});
+  }
+
+  function wallCandidate(value) {
+    const {axis, x, z} = selected;
+    const {left, right, back, front} = placementArea(selected, draft.layout);
+    const coord = axis === "x" ? snap(value, x, gridStepX, left, right) : snap(value, z, gridStepZ, back, front);
+    if (wallPreview?.edge?.[axis] === coord) return wallPreview;
+    const delta = coord - selected[axis];
+    const candidate = Math.abs(delta) < 1e-8 ? draft : candidateAt({x, z, [axis]: coord});
+    const edge = {...selected, [axis]: coord};
+    const {terminal, baggageClaim} = candidate.layout;
+    const size = (baggageClaim.outerX - terminal.left).toFixed(1) + " × " + (terminal.front - terminal.back).toFixed(1) + " m";
+    return {edge, candidate, issue: draftProblem(candidate.layout), size, price: previewPrice(candidate)};
+  }
+
+  function previewResize(point) {
+    const {axis} = selected, {drag} = wallTool;
+    const value = projectPoint(point)[axis];
+    wallPreview = wallCandidate(drag ? selected[axis] + value - drag.origin : value);
+    const {issue, price, size} = wallPreview;
+    const follows = selected.id === "wall-front" ? "Road and parking follow"
+      : selected.id === "wall-back" ? "Runway and taxiway follow" : "Attached gates follow";
+    setMessage(issue || size + " · " + follows, !!issue);
+    showTip(point, issue || size + " · " + price, !!issue);
+    requestRender();
+  }
+
+  function finishResize({candidate, issue, size}) {
+    if (issue || candidate === draft) {
+      abandonTool();
+      paint(issue, !!issue);
+    } else {
+      const anchor = selectionPoint;
+      commit(candidate, selectedId, "Terminal " + size + " · Drag the arrow to resize");
+      selectionPoint = anchor;
+    }
+  }
+
+  // Only the explicit handle captures a drag. Dragging the map still pans anywhere.
+  let handleDrag;
+  function handlePoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {x: event.clientX - rect.left, y: event.clientY - rect.top};
+  }
+  resizeHandle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || handleDrag) return;
+    const start = handlePoint(event);
+    handleDrag = {id: event.pointerId, start, origin: projectPoint(start)[selected.axis]};
+    resizeHandle.setPointerCapture(event.pointerId);
+  });
+  resizeHandle.addEventListener("pointermove", event => {
+    if (event.pointerId !== handleDrag?.id) return;
+    const point = handlePoint(event);
+    if (!wallTool) {
+      if (Math.hypot(point.x - handleDrag.start.x, point.y - handleDrag.start.y) < 5) return;
+      startResize(handleDrag);
+    }
+    previewResize(point);
+  });
+  resizeHandle.addEventListener("pointerup", event => {
+    if (event.pointerId !== handleDrag?.id) return;
+    handleDrag = null;
+    if (wallTool?.drag) {
+      previewResize(handlePoint(event));
+      finishResize(wallPreview);
+    } else startResize();
+  });
+  resizeHandle.addEventListener("lostpointercapture", event => {
+    if (event.pointerId === handleDrag?.id) {
+      abandonTool();
+      paint();
+    }
+  });
+  resizeHandle.addEventListener("click", event => {
+    if (!event.detail && !wallTool && selected?.type === "wall") startResize();
+  });
+  function nudgeWall(direction) {
+    const sign = ["wall-back", "wall-west"].includes(selected.id) ? -1 : 1;
+    const step = selected.axis === "x" ? gridStepX : gridStepZ;
+    finishResize(wallCandidate(selected[selected.axis] + sign * direction * step));
+  }
+  shrink.addEventListener("click", () => nudgeWall(-1));
+  expand.addEventListener("click", () => nudgeWall(1));
+
   function wallPoint(point) {
     const {x, z} = projectPoint(point);
     return {x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2};
@@ -561,24 +693,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const end = wallPoint(point);
     const start = wallTool.start ?? end;
     const replacement = wallTool.replacement;
-    const alongX = replacement?.type === "wall" ? replacement.axis === "z" : Math.abs(end.x - start.x) >= Math.abs(end.z - start.z);
+    const alongX = Math.abs(end.x - start.x) >= Math.abs(end.z - start.z);
     if (alongX) end.z = start.z;
     else end.x = start.x;
     if (!wallTool.start || Math.hypot(end.x - start.x, end.z - start.z) < 1) return {start, end, issue: "Draw a wall at least 1 m long."};
-    let candidate;
-    if (replacement?.type === "wall") {
-      const {left, right, back, front, originX = gridOriginX, originZ} = placementArea(replacement, draft.layout);
-      const outside = replacement.axis === "x" ? start.x < left - .35 || start.x > right + .35 : start.z < back - .35 || start.z > front + .35;
-      if (outside) return {start, end, issue: "Keep the exterior clear of the entry doors, apron and map edge."};
-      const position = replacement.axis === "x"
-        ? {x: snap(start.x, originX, gridStepX, left, right), z: replacement.z}
-        : {x: replacement.x, z: snap(start.z, originZ, gridStepZ, back, front)};
-      candidate = plan(draft.upgrades, movePlacement(draft.layout, replacement, position));
-    } else {
-      const position = {...start, endX: end.x, endZ: end.z};
-      candidate = plan(draft.upgrades, replacement ? movePlacement(draft.layout, replacement, position)
-        : {...draft.placements, [wallTool.id]: position});
-    }
+    const position = {...start, endX: end.x, endZ: end.z};
+    const candidate = plan(draft.upgrades, replacement ? movePlacement(draft.layout, replacement, position)
+      : {...draft.placements, [wallTool.id]: position});
     return {start, end, candidate, issue: draftProblem(candidate.layout)};
   }
 
@@ -586,8 +707,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     abandonTool();
     if (!replacement) selectedId = null;
     wallTool = {id: replacement?.id ?? nextNumber("partition-"), replacement, start: null};
-    paint(replacement?.type === "wall" ? "Mark two points along the new exterior wall"
-      : replacement ? "Choose a new start and end anywhere inside the terminal" : "");
+    paint(replacement ? "Choose a new start and end anywhere inside the terminal" : "");
     canvas.focus({preventScroll: true});
   }
 
@@ -600,6 +720,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         return;
       }
       removeSelected();
+    } else if (wallTool?.resize) {
+      previewResize(point);
+      if (!wallPreview.issue) finishResize(wallPreview);
     } else if (wallTool) {
       if (!wallTool.start) {
         wallTool.start = wallPoint(point);
@@ -634,7 +757,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function clearHover(keepPreview = false) {
-    if (wallPreview || (pending && dropPreview && !keepPreview && selected.type !== "gate")) {
+    if ((wallPreview && !wallTool?.drag) || (pending && dropPreview && !keepPreview && selected.type !== "gate")) {
       wallPreview = dropPreview = null;
       requestRender();
     }
@@ -650,13 +773,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function hover(point) {
     if (grab) updatePointer(point);
+    else if (wallTool?.resize) previewResize(point);
     else if (wallTool) {
       if (feedback.hasAttribute("data-invalid")) setMessage("Choose the end point");
       wallPreview = wallAt(point);
       const {start, end, issue, candidate} = wallPreview;
       const length = Math.hypot(end.x - start.x, end.z - start.z);
       showTip(point, !wallTool.start ? "Start wall" : issue ||
-        (wallTool.replacement?.type === "wall" ? "Redraw" : length + " m") + " · " + previewPrice(candidate),
+        length + " m · " + previewPrice(candidate),
         !!wallTool.start && !!issue);
       requestRender();
     } else {
@@ -767,7 +891,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   moveButton.addEventListener("click", () => {
     if (!selected) return;
-    if (selected.type === "wall" || selected.type === "partition") startWall(selected);
+    if (selected.type === "partition") startWall(selected);
     else beginMove(selected.id);
   });
   keep.addEventListener("click", () => {

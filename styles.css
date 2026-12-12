@@ -577,6 +577,14 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 #planner-keep { color: var(--mint); }
 .planner-selection-actions button { padding: 0 5px; }
 #planner-gate-layouts button { font-size: .86rem; padding: 0 5px; }
+#planner-resize {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; cursor: grab;
+  width: 46px; height: 46px; border-radius: 50%; color: #11292a; background: var(--mint);
+  border: 3px solid #11292a; box-shadow: 0 0 0 2px white, var(--depth);
+}
+#planner-resize:enabled:hover { background: #ceffe4; }
+#planner-resize:active { cursor: grabbing; }
+#planner-resize .icon { width: 25px; height: 25px; flex: none; pointer-events: none; }
 #planner-pin { position: absolute; width: 13px; height: 13px; border-radius: 50%; border: 3px solid #11292a; background: var(--mint); transform: translate(-50%,-50%); box-shadow: 0 0 0 2px white; }
 .planner-message, #planner-tip, #planner-funds { font-size: .94rem; line-height: 1.35; font-weight: 550; }
 .planner-message { display: grid; gap: 4px; padding: 6px; border-radius: 12px; width: min(100%, 410px); }

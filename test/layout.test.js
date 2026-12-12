@@ -579,3 +579,43 @@ test("a draft can be emptied and rebuilt without starter rooms, desks or lanes",
   assert.equal(extraGate.baggageClaim.outerX, 36);
   assert.equal(extraGate.interiorWalls.length, 0);
 });
+
+test("pulling the back wall moves the apron, runway, links and baggage transfer together", () => {
+  const saved = {runway: {x: 0, z: -49}, taxiway: {x: 0, z: -25.2}, "taxi-link-west": {x: -41.4, z: -37.1}};
+  const original = plan({}, saved);
+  const placements = move({}, saved, "wall-back", {z: -1.82});
+  const restored = readPlacements({}, placements);
+  assert.ok(restored);
+  const expanded = plan({}, restored);
+  const {airfield, assets, gates, checkIn} = expanded.layout;
+  assert.equal(airfield.runwayZ, -59);
+  assert.equal(airfield.taxiwayZ, -35.2);
+  assert.equal(airfield.westLinkX, -41.4);
+  assert.equal(restored["taxi-link-west"].z, -47.1);
+  assert.equal(gates[0].z, original.layout.gates[0].z - 10);
+  assert.equal(assets.tower.z, original.layout.assets.tower.z - 10);
+  assert.equal(checkIn.transfer[2], original.layout.checkIn.transfer[2] - 10);
+  assert.equal(constructionCost(original, expanded), 138600);
+  assert.equal(saved.runway.z, -49);
+  const airport = createAirport(expanded.layout);
+  assert.equal(airport.luggageFromDesk(3.45).at(-1)[2], checkIn.transfer[2]);
+  assert.equal(airport.gates[0].z, -14.75);
+  assert.equal(placementProblem(expanded.layout), "");
+});
+
+test("pulling the front wall preserves custom kerb and parking offsets without charging twice", () => {
+  const saved = {road: {x: 3, z: 40.2}, parking: {x: -20, z: 53}};
+  const placements = move({}, saved, "wall-front", {z: 41.91});
+  const expanded = plan({}, placements);
+  assert.equal(placementProblem(expanded.layout), "");
+  assert.equal(expanded.layout.assets.road.z, 53.2);
+  assert.equal(expanded.layout.assets.parking.z, 66);
+  assert.equal(expanded.layout.assets.road.x, 3);
+  assert.equal(expanded.layout.airfield.runwayZ, -46);
+  assert.equal(constructionCost(plan({}, saved), expanded), 13 * 63 * 220);
+  const independent = move({}, placements, "road", {z: 54.2});
+  assert.equal(constructionCost(expanded, plan({}, independent)), 5000);
+  const restored = move({}, readPlacements({}, placements), "wall-front", {z: 28.91});
+  assert.deepEqual({...restored.road}, saved.road);
+  assert.deepEqual({...restored.parking}, saved.parking);
+});

@@ -22,7 +22,7 @@ function createPassengerFlow(airport) {
   const {route: routeAroundWall, open} = terminalPaths.walkingMap;
   const entranceSpots = makeEntranceSpots().filter(spot => open(spot.position));
   const arrivalExitPath = [point(airsideExit.x, airsideExit.thresholdZ),
-    [airsideExit.x, .04, airsideExit.z], [airsideExit.x, .04, 31.6]];
+    [airsideExit.x, .04, airsideExit.z], [airsideExit.x, .04, airsideExit.z + 1.44]];
 
   function manifest(capacity, arrivalStart, arrivalEnd, lateTimes = []) {
     const people = [];

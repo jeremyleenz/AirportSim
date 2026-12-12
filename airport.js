@@ -2,7 +2,7 @@
 
 function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {Mesh} = world;
-  const {runwayZ, taxiwayZ, westLinkX, eastLinkX, apronLeft, apronRight} = layout.airfield;
+  const {runwayZ, taxiwayZ, westLinkX, eastLinkX, apronLeft, apronRight, backShift} = layout.airfield;
 
   const colors = {
     grass: "#8fa486", asphalt: "#545f60", apron: "#9ca7a3", concrete: "#deded0",
@@ -292,13 +292,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (let i = -9; i <= 9; i++) mesh.rect(i * 12 + 6, -.076, -10, 12, 145, grassColors[(i + 12) % 4]);
     const apronWidth = apronRight - apronLeft;
     const apronCenter = (apronRight + apronLeft) / 2;
-    const apronBack = Math.min(-19.1, taxiwayZ + 2.9);
-    mesh.rect(apronCenter, .009, (apronBack + 4.4) / 2, apronWidth, 4.4 - apronBack, apron);
-    mesh.rect(apronCenter, .012, -18.4, apronWidth, 1.4, "#858f8c");
-    mesh.rect(apronCenter, .015, -17.7, apronWidth - .1, .16, white);
-    for (let x = apronLeft + 3.5; x < apronRight; x += 4) mesh.rect(x, .018, -17.3, 2.4, .10, "#dce3d3");
-    for (let x = apronLeft; x <= apronRight; x += 5) mesh.rect(x, .011, -7.1, .052, 22, "#899593");
-    for (let z = -15; z <= 8; z += 3.8) mesh.rect(apronCenter, .012, z, apronWidth - .2, .055, "#8a9691");
+    const apronBack = Math.min(-19.1 + backShift, taxiwayZ + 2.9), apronFront = 4.4 + backShift;
+    mesh.rect(apronCenter, .009, (apronBack + apronFront) / 2, apronWidth, apronFront - apronBack, apron);
+    mesh.rect(apronCenter, .012, -18.4 + backShift, apronWidth, 1.4, "#858f8c");
+    mesh.rect(apronCenter, .015, -17.7 + backShift, apronWidth - .1, .16, white);
+    for (let x = apronLeft + 3.5; x < apronRight; x += 4) mesh.rect(x, .018, -17.3 + backShift, 2.4, .10, "#dce3d3");
+    for (let x = apronLeft; x <= apronRight; x += 5) mesh.rect(x, .011, -7.1 + backShift, .052, 22, "#899593");
+    for (let z = -15 + backShift; z <= terminalBackZ; z += 3.8) mesh.rect(apronCenter, .012, z, apronWidth - .2, .055, "#8a9691");
 
     const curbStart = buildingLeft - 1, curbEnd = buildingRight + 4.5;
     const curbFar = road.z - road.depth / 2;
@@ -529,7 +529,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const objects = [{mesh, castShadow: false}];
     for (const {x, turn, taxiPath} of gates) {
       if (!turn) {
-        mesh.path(curve([[x - 9, taxiwayZ], [x, taxiwayZ], [x, -16]]), .16, .03, paint);
+        mesh.path(curve([[x - 9, taxiwayZ], [x, taxiwayZ], [x, -16 + backShift]]), .16, .03, paint);
         continue;
       }
       const lane = taxiPath.at(-1)[0];

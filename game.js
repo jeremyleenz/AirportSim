@@ -1459,7 +1459,7 @@
     const halfTurn = Math.PI / 2;
     const apron = taxiPath.length
       ? perimeterRoute([...taxiPath, [westLinkX, taxiwayZ], [westLinkX, runwayZ + 3.8]], angle, Math.PI, true)
-      : [[x, z, 0], [x, -15, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
+      : [[x, z, 0], [x, z - 10.25, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
         [westLinkX + 5.3, taxiwayZ, -halfTurn], [westLinkX, taxiwayZ - 2.3, -2.3], [westLinkX, runwayZ + 3.8, Math.PI]];
     const path = timedTaxiPath([...apron, [westLinkX + 4.6, runwayZ, halfTurn]]);
     const pushbackEnd = path[taxiPath.length ? 1 : 2][0];
@@ -1480,7 +1480,7 @@
     const path = timedTaxiPath(taxiPath.length
       ? perimeterRoute([start, ...taxiPath.slice().reverse()], holdingPosition.angle, angle)
       : [[...start, holdingPosition.angle], [x + 6, taxiwayZ, holdingPosition.angle],
-        [x + 1.8, taxiwayZ + 2, -.77], [x, -17, 0], [x, z, 0]]);
+        [x + 1.8, taxiwayZ + 2, -.77], [x, z - 12.25, 0], [x, z, 0]]);
     return {duration: path.at(-1)[0], path};
   }
 
