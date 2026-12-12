@@ -1000,6 +1000,63 @@ test("pulling the exposed attachment edge fills the corner beside the terminal",
   assert.equal(airportLayouts.resizedExteriorWall(restored.layout, nextWall, front).id, wall.id);
 });
 
+test("the front wall can expand beside a wing already at the construction boundary", () => {
+  const {left, front} = plan({}, {}).layout.terminal;
+  const placements = {
+    "wing-1": {parent: "wall-front", from: -48, to: -16.95, depth: 62 - front},
+    "wing-2": {parent: "wing-1-back", from: -48, to: left, depth: 8.5, wallResize: true},
+  };
+  const base = plan({}, placements);
+  assert.equal(placementProblem(base.layout), "");
+  const grown = plan({}, move({}, placements, "wall-front", {z: front + .5}));
+  assert.equal(placementProblem(grown.layout), "");
+  assert.equal(grown.layout.terminal.front, front + .5);
+  assert.equal(JSON.stringify(grown.layout.wings.map(wing => wing.rect)),
+    JSON.stringify(base.layout.wings.map(wing => wing.rect)));
+  assert.equal(constructionCost(base, grown), 4620);
+  assert.equal(grown.layout.assets.road.z, base.layout.assets.road.z);
+
+  const saved = readPlacements({}, grown.placements);
+  const flush = plan({}, move({}, saved, "wall-front", {z: 62}));
+  assert.equal(placementProblem(flush.layout), "");
+  const wall = airportLayouts.perimeterWall(flush.layout, "wall-front");
+  assert.equal(wall, airportLayouts.perimeterWall(flush.layout, "wing-1-front"));
+  assert.equal(wall.spans.length, 1);
+  assert.equal(wall.spans[0][0], -48);
+  assert.equal(wall.spans[0][1], flush.layout.baggageClaim.outerX);
+});
+
+test("gates can still use the front wall when their wing becomes part of that wall", () => {
+  const placements = {"wing-1": {parent: "wall-front", from: -37, to: -12, depth: 8}};
+  const edge = plan({}, placements).layout.exterior.find(wall => wall.id === "wing-1-front");
+  placements.A01 = {...airportLayouts.gateAtEdge(edge, -25), seating: "compact"};
+  assert.equal(placementProblem(plan({}, placements).layout, {draft: true}), "");
+
+  const {layout} = plan({}, move({}, placements, "wall-front", {z: edge.fixed}));
+  assert.equal(placementProblem(layout, {draft: true}), "");
+  assert.equal(airportLayouts.gateWall(layout, layout.gates.find(gate => gate.id === "A01")).id, "wall-front");
+});
+
+test("floor tile seams line up across the terminal, a wing and its resized corner", () => {
+  const {layout} = plan({}, {
+    "wing-1": {parent: "wall-front", from: -48, to: -23, depth: 8},
+    "wing-2": {parent: "wing-1-back", from: -48, to: -37.95, depth: 8.5, wallResize: true},
+  });
+  const seams = [];
+  for (const {mesh: {data}} of createAirport(layout).terminalScene()) {
+    // A flat rectangle contributes two triangles with six vertices of nine values each.
+    for (let i = 0; i < data.length; i += 27) {
+      if (![i + 1, i + 10, i + 19].every(y => data[y] === layout.terminal.floor + .013)) continue;
+      seams.push({xs: [data[i], data[i + 9], data[i + 18]], zs: [data[i + 2], data[i + 11], data[i + 20]]});
+    }
+  }
+  const onSeam = (x, z) => seams.some(({xs, zs}) =>
+    x >= Math.min(...xs) && x <= Math.max(...xs) && z >= Math.min(...zs) && z <= Math.max(...zs));
+  assert.ok(onSeam(-43.5, 28.7) && onSeam(-43.5, 29.2), "a seam continues across the wing's old back wall");
+  assert.ok(onSeam(-38.2, 28.18) && onSeam(-37.7, 28.18), "a seam continues between the corner and concourse");
+  assert.ok(!onSeam(-43.5, 17), "seams stop where there is no floor");
+});
+
 test("wall and room drawings create connected wings when they cross the shell", () => {
   const base = plan({}, {});
   const {layout} = base;

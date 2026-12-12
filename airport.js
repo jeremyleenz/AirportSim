@@ -681,6 +681,28 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
   }
 
+  function tileSeams(mesh) {
+    const {left: originX, back: originZ} = layout.baseline;
+    const height = floor + .013;
+    // Clip the shared tile pattern to each piece of the floor, including partial tiles at the walls.
+    function seams(min, max, origin, spacing, halfWidth, draw) {
+      const first = Math.ceil((min - halfWidth - origin) / spacing);
+      const end = (max + halfWidth - origin) / spacing;
+      for (let index = first; index < end; index++) {
+        const center = origin + index * spacing;
+        const from = Math.max(min, center - halfWidth), to = Math.min(max, center + halfWidth);
+        if (to > from) draw((from + to) / 2, to - from);
+      }
+    }
+    for (const {left, right, back, front} of layout.footprint) {
+      const x = (left + right) / 2, z = (back + front) / 2;
+      seams(left, right, originX + .15, 1.9, .016, (center, width) =>
+        mesh.rect(center, height, z, width, front - back, "#c5cec6"));
+      seams(back, front, originZ + .12, 1.42, .017, (center, depth) =>
+        mesh.rect(x, height, center, right - left, depth, "#c8cfc5"));
+    }
+  }
+
   function terminal() {
     const mesh = new Mesh();
     const objects = [{mesh}];
@@ -705,21 +727,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
         cafeBoundaryX - terminalLeft, terminalFrontZ - checkpointZ, "#dce7db");
       mesh.rect(centerX, floor + .010, 17.1, width, 3.6, "#e9ece3");
     }
-    for (let x = buildingLeft + .15; x < buildingRight; x += 1.9) mesh.rect(x, floor + .013, centerZ, .032, depth, "#c5cec6");
-    for (let z = terminalBackZ + .12; z < terminalFrontZ; z += 1.42) mesh.rect(buildingCenter, floor + .013, z, buildingWidth, .034, "#c8cfc5");
-
-    for (const {rect: {left, right, back, front}} of layout.wings) {
+    for (const {left, right, back, front} of layout.footprint.slice(1)) {
       const x = (left + right) / 2, z = (back + front) / 2;
       mesh.box(x, .031, z, right - left + .1, .75, front - back + .1, "#bdc9c1");
       mesh.box(x, .46, z, right - left + .4, .32, front - back + .34, "#ecede1");
       mesh.rect(x, floor + .012, z, right - left, front - back, "#e4e9dd");
-      for (let seam = left + 1.9; seam < right; seam += 1.9) {
-        mesh.rect(seam, floor + .013, z, .032, front - back, "#c5cec6");
-      }
-      for (let seam = back + 1.42; seam < front; seam += 1.42) {
-        mesh.rect(x, floor + .013, seam, right - left, .034, "#c8cfc5");
-      }
     }
+    tileSeams(mesh);
 
     for (const gate of gates) {
       const {id, frame: pose, lounge: {left, right, benches}} = gate;

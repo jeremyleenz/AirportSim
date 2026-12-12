@@ -182,6 +182,38 @@ const airportLayouts = (() => {
     }));
   }
 
+  function uncoveredFloor(rect, occupied) {
+    if (intersectionArea(rect, occupied) <= 1e-8) return [rect];
+    const left = Math.max(rect.left, occupied.left), right = Math.min(rect.right, occupied.right);
+    return [{...rect, right: left}, {...rect, left: right},
+      {...rect, left, right, front: Math.min(rect.front, occupied.back)},
+      {...rect, left, right, back: Math.max(rect.back, occupied.front)}].filter(part => rectArea(part) > 1e-8);
+  }
+
+  function exposeEdges(edges, rectangles) {
+    for (const [index, edge] of edges.entries()) {
+      const owner = Math.floor(index / 4);
+      const sign = outward(edge.turn);
+      const across = edge.axis === "x" ? ["left", "right"] : ["back", "front"];
+      const along = edge.axis === "x" ? ["back", "front"] : ["left", "right"];
+      const [inside, outside] = sign > 0 ? across : [...across].reverse();
+      const covered = rectangles.flatMap((rect, id) => {
+        if (id === owner || (rect[inside] - edge.fixed) * sign > 1e-8) return [];
+        const reach = (rect[outside] - edge.fixed) * sign;
+        // A crossing rectangle hides the wall. On a shared exterior line, the earlier rectangle owns the overlap.
+        return reach > 1e-8 || (id < owner && reach >= -1e-8) ? [[rect[along[0]], rect[along[1]]]] : [];
+      }).sort((a, b) => a[0] - b[0]);
+      edge.spans = [];
+      let start = edge.from;
+      for (const [from, to] of covered) {
+        if (to <= start || from >= edge.to) continue;
+        if (start < from - 1e-8) edge.spans.push([start, from]);
+        start = Math.max(start, to);
+      }
+      if (start < edge.to - 1e-8) edge.spans.push([start, edge.to]);
+    }
+  }
+
   function wingGeometry(core, placements) {
     const footprint = [core], edges = rectEdges(core);
     const wings = [];
@@ -191,8 +223,14 @@ const airportLayouts = (() => {
       if (index < 0) return {footprint, edges, wings, issue: "Attach each wing to a connected exterior wall."};
       const [[id, spec]] = pending.splice(index, 1);
       const {fixed, turn, axis} = edges.find(edge => edge.id === spec.parent);
-      const connected = edges.filter(edge => edge.turn === turn && Math.abs(edge.fixed - fixed) <= 1e-8)
-        .reduce((sum, edge) => sum + Math.max(0, Math.min(edge.to, spec.to) - Math.max(edge.from, spec.from)), 0);
+      const supports = edges.filter(edge => edge.turn === turn && Math.abs(edge.fixed - fixed) <= 1e-8)
+        .sort((a, b) => a.from - b.from);
+      let connected = 0, coveredTo = spec.from;
+      for (const edge of supports) {
+        const end = Math.min(edge.to, spec.to);
+        connected += Math.max(0, end - Math.max(coveredTo, edge.from));
+        coveredTo = Math.max(coveredTo, end);
+      }
       if (spec.wallResize && connected <= 1e-8) {
         return {footprint, edges, wings, issue: "Keep the expanded floor connected to the terminal."};
       }
@@ -203,34 +241,27 @@ const airportLayouts = (() => {
         return {footprint, edges, wings, issue: "A wing needs 4 m of wall and at least 3 m of depth."};
       }
       if (spec.depth <= 1e-8) return {footprint, edges, wings, issue: "Choose how far to extend the wall."};
-      const tip = fixed + outward(turn) * spec.depth;
-      const [low, high] = [Math.min(fixed, tip), Math.max(fixed, tip)];
+      const sign = outward(turn);
+      const anchor = spec.anchor ?? fixed;
+      const base = sign > 0 ? Math.min(anchor, fixed) : Math.max(anchor, fixed);
+      const tip = anchor + sign * spec.depth;
+      const [low, high] = [Math.min(base, tip), Math.max(base, tip)];
       const rect = axis === "x" ? {left: low, right: high, back: spec.from, front: spec.to}
         : {left: spec.from, right: spec.to, back: low, front: high};
-      if (rect.left < -72 || rect.right > 72 || rect.back < -35 || rect.front > 62) {
+      if (rect.left < -72 - 1e-8 || rect.right > 72 + 1e-8 || rect.back < -35 - 1e-8 || rect.front > 62 + 1e-8) {
         return {footprint, edges, wings, issue: "Keep the wing inside the construction area."};
       }
-      if (footprint.some(other => intersectionArea(rect, other) > 1e-8)) {
+      if (spec.anchor === undefined && footprint.some(other => intersectionArea(rect, other) > 1e-8)) {
         return {footprint, edges, wings, issue: "Wings cannot overlap existing terminal floor."};
       }
       wings.push({id, spec, turn, rect});
-      footprint.push(rect);
+      if (spec.anchor === undefined) footprint.push(rect);
+      else footprint.push(...footprint.reduce((pieces, existing) => pieces.flatMap(piece => uncoveredFloor(piece, existing)), [rect]));
       const sides = rectEdges(rect, id);
       if (spec.wallResize) sides[turn].extensionOf = spec.parent;
       edges.push(...sides);
     }
-    for (const edge of edges) {
-      const spans = [];
-      const neighbours = edges.filter(other => other.turn === (edge.turn + 2) % 4 && Math.abs(other.fixed - edge.fixed) < 1e-8);
-      let from = edge.from;
-      for (const other of neighbours.sort((a, b) => a.from - b.from)) {
-        if (other.to <= from || other.from >= edge.to) continue;
-        if (from < other.from) spans.push([from, other.from]);
-        from = Math.max(from, other.to);
-      }
-      if (edge.to > from) spans.push([from, edge.to]);
-      edge.spans = spans;
-    }
+    exposeEdges(edges, [core, ...wings.map(wing => wing.rect)]);
     return {footprint, edges, wings, issue: ""};
   }
 
@@ -329,7 +360,15 @@ const airportLayouts = (() => {
   }
 
   function gateWall(layout, gate) {
-    return perimeterWall(layout, gate.edgeId || exteriorIds[gate.turn]);
+    const id = gate.edgeId || exteriorIds[gate.turn];
+    const wall = perimeterWall(layout, id);
+    if (wall) return wall;
+    // An extension can lose its visible edge when the main wall reaches the same line.
+    const edge = layout.exterior.find(edge => edge.id === id);
+    if (!edge) return undefined;
+    const along = edge.axis === "x" ? gate.z : gate.x;
+    return layout.perimeter.find(wall => wall.turn === edge.turn && Math.abs(wall.fixed - edge.fixed) < 1e-8 &&
+      wall.spans.some(([from, to]) => along >= from && along <= to));
   }
 
   function gateAtEdge(edge, along) {
@@ -339,9 +378,9 @@ const airportLayouts = (() => {
       : {x: along, z: normal, turn, edgeId: id};
   }
 
-  function wingAirfield(airfield, wings, gates, placements) {
+  function wingAirfield(airfield, extensions, gates, placements) {
     const limit = Math.min(
-      ...wings.filter(({rect}) => rect.left < 50 && rect.right > -50).map(({rect}) => rect.back - 5),
+      ...extensions.filter(rect => rect.left < 50 && rect.right > -50).map(rect => rect.back - 5),
       ...gates.filter(gate => gate.edgeId && !gate.turn && gate.edgeId !== "wall-back").map(({z}) => z - 18.45)
     );
     const shift = Math.min(0, limit - airfield.taxiwayZ);
@@ -691,7 +730,8 @@ const airportLayouts = (() => {
     const gateEntries = layout.gates.filter(available).map(gate => ({seating: "standard", turn: 0, ...located(gate)}));
     const originalTaxiway = airfield.taxiwayZ + backShift;
     const positions = gateEntries.map(entry => gateBlock(entry, terminalBounds, east, originalTaxiway, exterior, footprint));
-    const {taxiwayZ, runwayZ, shift: wingAirfieldShift} = wingAirfield({taxiwayZ: originalTaxiway, runwayZ: runway}, wings, positions, placements);
+    const extensions = footprint.slice(1);
+    const {taxiwayZ, runwayZ, shift: wingAirfieldShift} = wingAirfield({taxiwayZ: originalTaxiway, runwayZ: runway}, extensions, positions, placements);
     const gates = gateEntries.map(entry => gateBlock(entry, terminalBounds, east, taxiwayZ, exterior, footprint));
     const claimLeft = baggageClaim.leftX ?? terminal.right;
     const claimSeating = baggageClaim.benchRows.flatMap(({z, direction, centers = [claimLeft + 6.45]}, row) =>
@@ -706,11 +746,11 @@ const airportLayouts = (() => {
     if (!placements.road && gates.some(gate => gate.turn === 2)) assets.road.z = front + apronDepth + aircraftClearance + 4;
     if (!placements.parking) assets.parking.z += assets.road.z - (fixedAirfield.road.z + frontShift);
     let wingRoadShift = 0;
-    if (wings.length) {
+    if (extensions.length) {
       const road = assets.road;
-      const kerb = Math.max(road.z, ...wings.filter(({rect}) =>
+      const kerb = Math.max(road.z, ...extensions.filter(rect =>
         rect.front > front && rect.left < road.x + road.width / 2 && rect.right > road.x - road.width / 2)
-        .map(({rect}) => rect.front + road.depth / 2 + 1.8));
+        .map(rect => rect.front + road.depth / 2 + 1.8));
       const apron = gates.some(gate => gate.turn === 2) ? footprintBounds(footprint).front + apronDepth + aircraftClearance + road.depth / 2 : road.z;
       wingRoadShift = Math.max(kerb, apron) - road.z;
       road.z += wingRoadShift;
@@ -1272,6 +1312,12 @@ const airportLayouts = (() => {
     // by the same amount, preserving the player's offsets and the applied layout.
     if (item.type === "wall") {
       const delta = position[item.axis] - item[item.axis];
+      // Growing the main shell fills the space beside existing extensions. Keep their outer edges in place.
+      for (const {id, spec} of layout.wings) {
+        if (result[id].anchor !== undefined) continue;
+        const parent = layout.exterior.find(edge => edge.id === spec.parent);
+        result[id] = {...result[id], anchor: parent.fixed};
+      }
       // Keep perpendicular dividers joined to the perimeter, including custom checkpoints.
       for (const wall of layout.interiorWalls) {
         if (wall.custom) result[wall.id] = followEdge(result[wall.id], item.axis, item[item.axis], position[item.axis]);
@@ -1550,7 +1596,8 @@ const airportLayouts = (() => {
         return "Leave the main entrance and arrivals exit on the exterior wall.";
       }
     }
-    for (const {rect} of layout.wings) {
+    const extensions = layout.footprint.slice(1);
+    for (const rect of extensions) {
       const tower = items.find(item => item.id === "tower");
       if (intersectionArea(rect, boundsOf(tower, .4)) > 1e-8) return "Move the ATC tower clear of the new wing.";
     }
@@ -1614,7 +1661,7 @@ const airportLayouts = (() => {
     if (wingLayout) {
       const airside = [...taxiLanes, ...gates.filter(gate => !gate.turn).map(gate =>
         ({x: gate.x, z: (gate.z + layout.airfield.taxiwayZ) / 2, width: 22, depth: gate.z - layout.airfield.taxiwayZ}))];
-      if (layout.wings.some(({rect}) => airside.some(lane => intersectionArea(rect, boundsOf(lane)) > 1e-8))) {
+      if (extensions.some(rect => airside.some(lane => intersectionArea(rect, boundsOf(lane)) > 1e-8))) {
         return "Keep the wing clear of aircraft taxi routes.";
       }
     }
@@ -1773,6 +1820,7 @@ const airportLayouts = (() => {
         const {parent, from, to, depth} = position;
         placements[id] = {parent, from, to, depth};
         if (position.wallResize === true) placements[id].wallResize = true;
+        if (Number.isFinite(position.anchor)) placements[id].anchor = position.anchor;
         continue;
       }
       if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
