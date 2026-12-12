@@ -884,6 +884,33 @@ test("larger shops and restaurants save their footprints and serve reachable scr
   assert.ok(flow.cafe.every(spot => !spot.owner));
 });
 
+test("restaurant sizes match the café and preserve already-placed restaurants", () => {
+  const id = "unit-restaurant-1";
+  const expansion = {"wall-west": {x: -72, z: 18}};
+  const base = plan({}, expansion);
+  const legacy = {...expansion, [id]: {x: -59, z: 14}};
+  const original = plan({}, readPlacements({}, legacy));
+  assert.equal(original.layout.restaurants[0].width, 10.2);
+  assert.equal(original.layout.restaurants[0].depth, 7.2);
+  for (const [seating, seats, price] of [["standard", 16, 52000], ["compact", 8, 38000]]) {
+    const placed = move({}, legacy, id, {seating});
+    const loaded = plan({}, readPlacements({}, placed));
+    assert.equal(placementProblem(loaded.layout), "");
+    const {width, depth} = airportLayouts.cafeLayouts[seating];
+    assert.equal(loaded.layout.restaurants[0].width, width);
+    assert.equal(loaded.layout.restaurants[0].depth, depth);
+    assert.equal(constructionCost(base, loaded), price);
+    assert.equal(constructionCost(original, loaded), price - 38000);
+    const airport = createAirport(loaded.layout);
+    assert.equal(airport.terminalPaths.cafeSeats.filter(spot => spot.venueId === id && spot.airside).length, seats);
+    assert.ok(airport.terminalScene().some(object => object.stationId === id));
+  }
+  const snug = move({}, legacy, id, {x: -66.45, seating: "compact"});
+  assert.equal(placementProblem(plan({}, snug).layout), "");
+  const tooWide = move({}, snug, id, {seating: "standard"});
+  assert.match(placementProblem(plan({}, tooWide).layout), /inside the terminal/);
+});
+
 test("the same layout preserves indoor and outdoor placements alongside older grounds edits", () => {
   const previous = {
     runway: {x: 0, z: -48}, taxiway: {x: 0, z: -24.2}, "taxi-link-west": {x: -42, z: -36.1},

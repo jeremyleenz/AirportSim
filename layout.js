@@ -123,17 +123,27 @@ const airportLayouts = (() => {
     open: {left: -7.65, right: .95, benches: []}
   };
   const cafeLayouts = {
-    standard: {width: 19.5, tables: 5, counterWidth: 8},
-    compact: {width: 9.2, tables: 3, counterWidth: 5}
+    standard: {width: 19.5, depth: 7.7, tables: 5, counterWidth: 8},
+    compact: {width: 9.2, depth: 7.7, tables: 3, counterWidth: 5}
   };
+  const diningTables = (columns, rows) => rows.flatMap(z => columns.map(x => ({x, z})));
+  const restaurantLayouts = {
+    standard: {width: cafeLayouts.standard.width, depth: cafeLayouts.standard.depth, price: 52000,
+      tables: diningTables([-6.65, -2.25, 2.25, 6.65], [-.65, 1.92]),
+      counter: {x: 0, z: -2.84, width: 14.6, depth: 1.42}},
+    compact: {width: cafeLayouts.compact.width, depth: cafeLayouts.compact.depth, price: 38000,
+      tables: diningTables([-2.55, 2.55], [-.65, 1.92]),
+      counter: {x: 0, z: -2.84, width: 7.6, depth: 1.42}}
+  };
+  const originalRestaurant = {width: 10.2, depth: 7.2, price: 38000,
+    tables: diningTables([-2.85, 2.85], [-.7, 1.6]),
+    counter: {x: 0, z: -2.62, width: 8.7, depth: 1.42}};
   const shopFootprints = {
     shop: {width: 5.4, depth: 3.9},
     gifts: {width: 6.4, depth: 4.6},
     books: {width: 7.2, depth: 5.2}
   };
   const compactShop = {width: 3.6, depth: 2.85};
-  const restaurantTables = [-.7, 1.6].flatMap(z => [-2.85, 2.85].map(x => ({x, z})));
-  const restaurantCounter = {x: 0, z: -2.62, width: 8.7, depth: 1.42};
   const furnitureTypes = new Set(["fixture", "seating", "cafe", "shop", "restaurant", "stall", "carousel", "claimSeats", "plant"]);
   const cafeOrigin = {x: -25, z: 22.9};
   const planted = /^(plant|tree|light)-new-[1-9]\d{0,3}$/;
@@ -540,7 +550,7 @@ const airportLayouts = (() => {
   function makeCafe(placements, tables) {
     const {x, z, turn = 0, seating = "standard", removed} = placements.cafe ?? cafeOrigin;
     const spec = cafeLayouts[seating];
-    const cafe = {id: "cafe", x, z, turn, seating, removed, width: spec.width, depth: 7.7,
+    const cafe = {id: "cafe", x, z, turn, seating, removed, width: spec.width, depth: spec.depth,
       counterWidth: spec.counterWidth, counterX: -spec.width / 2 + spec.counterWidth / 2 + 1.55};
     // Old saves store table coordinates in the original café's world frame.
     cafe.tables = removed ? [] : tables.slice(0, spec.tables).flatMap((table, index) => {
@@ -705,7 +715,7 @@ const airportLayouts = (() => {
     wideStall: {type: "stall", label: "Wide toilet stall", price: 16000, roomSize: 3.2},
     gifts: {type: "shop", label: "Gift shop", price: 21000},
     books: {type: "shop", label: "Bookshop", price: 19500},
-    restaurant: {label: "Restaurant", price: 38000, width: 10.2, depth: 7.2},
+    restaurant: {label: "Restaurant", price: restaurantLayouts.standard.price},
     chair: {type: "fixture", label: "Single seat", price: 1250, width: .9, depth: .95, approach: .72},
     basin: {type: "fixture", label: "Washbasin", price: 1800, width: 1.2, depth: .8, approach: .78},
     dryer: {type: "fixture", label: "Hand dryer", price: 950, width: .7, depth: .5, approach: .62},
@@ -937,7 +947,8 @@ const airportLayouts = (() => {
       cafeTables: [...cafe.tables, ...units.filter(item => item.type === "cafe")],
       shops: extra("shop").map(shop => ({...shop, variant: shop.variant ?? "shop",
         ...(shop.walkIn ? shopFootprints[shop.variant ?? "shop"] : compactShop)})),
-      restaurants: extra("restaurant"),
+      restaurants: extra("restaurant").map(restaurant => ({...restaurant,
+        ...(restaurantLayouts[restaurant.seating] ?? originalRestaurant)})),
       fixtures: extra("fixture"),
       restrooms,
       restroomUnits,
@@ -1225,8 +1236,8 @@ const airportLayouts = (() => {
       })),
       ...layout.fixtures.map(({id, label, variant, approach, x, z, width, depth, turn = 0}) =>
         ({...rotated(item(id, "fixture", label, x, z, width, depth), turn, 4), variant, approach})),
-      ...[...layout.shops, ...layout.restaurants].map(({id, type, x, z, label, width, depth, turn = 0, walkIn}) =>
-        ({...rotated(item(id, type, label, x, z, width, depth), turn, 4), walkIn})),
+      ...[...layout.shops, ...layout.restaurants].map(({id, type, x, z, label, width, depth, turn = 0, walkIn, seating}) =>
+        ({...rotated(item(id, type, label, x, z, width, depth), turn, 4), walkIn, seating})),
       ...layout.restroomUnits.map(({id, x, frontZ, direction = 1, roomSize, roomCount, turn = direction === 1 ? 0 : 2, label = "Restroom block"}) =>
         ({...rotated(item(id, "toilets", label, x, frontZ, roomSize * roomCount + .25, roomSize + .45, -(roomSize - .3) / 2), turn, 4), hidden: true})),
       ...layout.restroomStalls.map(({id, blockId, label, x, frontZ, turn, roomSize}) =>
@@ -1588,9 +1599,9 @@ const airportLayouts = (() => {
       } else if (shop.variant !== "shop") block(shop, 0, -.38, 3.3, 1.55);
     }
     for (const restaurant of layout.restaurants) {
-      const {x, z, width, depth} = restaurantCounter;
+      const {x, z, width, depth} = restaurant.counter;
       block(restaurant, x, z, width, depth);
-      for (const table of restaurantTables) {
+      for (const table of restaurant.tables) {
         block(restaurant, table.x, table.z, 1.12, .84);
         for (const side of [-1, 1]) block(restaurant, table.x + side * 1.19, table.z, .14, .59);
       }
@@ -2073,7 +2084,8 @@ const airportLayouts = (() => {
       if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
       if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
       placements[id] = {x: position.x, z: position.z};
-      if (position.walkIn === true && (id === "retail-kiosk" || catalogueUnit(id)?.type === "shop")) placements[id].walkIn = true;
+      const type = catalogueUnit(id)?.type;
+      if (position.walkIn === true && (id === "retail-kiosk" || type === "shop")) placements[id].walkIn = true;
       if (id === "taxiway" && position.longitudinal === true) placements[id].longitudinal = true;
       if (id === "A03" && position.standalone === true) placements[id].standalone = true;
       if (position.removed === true && !["runway", "taxiway", "taxi-link-west", "taxi-link-east", "road", "tower", "parking"].includes(id) &&
@@ -2084,7 +2096,8 @@ const airportLayouts = (() => {
       // Before gates could change walls, only the desk rotated on the original apron.
       if (/^A0[1-3]$/.test(id) && typeof position.edgeId === "string") placements[id].edgeId = position.edgeId;
       if (/^A0[1-3]$/.test(id) && !position.edgeId && position.z === starter.airfield.standZ && position.turn) placements[id].turn = 0;
-      if (Object.hasOwn(id === "cafe" ? cafeLayouts : gateLayoutsForSeats, position.seating)) placements[id].seating = position.seating;
+      const sizes = id === "cafe" ? cafeLayouts : type === "restaurant" ? restaurantLayouts : gateLayoutsForSeats;
+      if (Object.hasOwn(sizes, position.seating)) placements[id].seating = position.seating;
       if (doorId.test(id)) {
         if (typeof position.wallId !== "string" || !(position.fraction > 0 && position.fraction < 1) ||
             !Number.isFinite(position.fraction)) return undefined;
@@ -2333,7 +2346,13 @@ const airportLayouts = (() => {
     }, 0);
     const amenities = Object.entries(draft.placements).reduce((cost, [id, position]) => {
       const item = catalogueUnit(id) ?? layoutAdditions[id];
-      return cost + (item && !position.removed && (!applied.placements[id] || applied.placements[id].removed) ? item.price : 0);
+      if (!item || position.removed) return cost;
+      const old = applied.placements[id];
+      if (item.type === "restaurant") {
+        const price = seat => (restaurantLayouts[seat] ?? originalRestaurant).price;
+        return cost + Math.max(0, price(position.seating) - (old && !old.removed ? price(old.seating) : 0));
+      }
+      return cost + (!old || old.removed ? item.price : 0);
     }, 0);
     const landscaping = Object.entries(draft.placements).reduce((cost, [id, position]) =>
       cost + (planted.test(id) && !position.removed && (!applied.placements[id] || applied.placements[id].removed)
@@ -2401,5 +2420,5 @@ const airportLayouts = (() => {
     perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, planningItems, placementArea, movePlacement, constructionCost,
     equipment, layoutAdditions, repeatableAdditions, capacityIds, capacityBuild, capacitySite, capacityGateExpansion, gateSpanLimits, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset, assetBounds,
     deskExit, screeningApproach, screeningExit, airfieldPoint, rotateAirfield, airportBounds, sideRoadDriveway,
-    restaurantTables, restaurantCounter, shopFixtures, venueEntry};
+    restaurantLayouts, shopFixtures, venueEntry};
 })();

@@ -2,7 +2,8 @@
 
 function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const {starter, withUpgrades, planningItems, placementArea, placementProblem, movePlacement, constructionCost, partitionAxis, resizePartition,
-    upgrades: capacityUpgrades, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts} = airportLayouts;
+    upgrades: capacityUpgrades, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges,
+    cafeLayouts, restaurantLayouts} = airportLayouts;
   const {Mesh} = world;
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
@@ -34,7 +35,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const orientationHints = {
     gate: "Move to any exterior wall · Rotate to change sides", wall: "Drag the arrow or choose Resize",
     partition: "Drag either end to resize · Drag the middle to shift",
-    restaurant: "Seats 8 · Serves screened passengers",
+    restaurant: "Serves screened passengers",
     taxiway: "Rotate to turn the runway, taxiway and links together",
     taxiLink: "Rotate to turn the runway, taxiway and links together",
     runway: "Rotate to turn the runway, taxiway and links together"
@@ -220,7 +221,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const restores = removedEquipment().map(item => [item.id, {label: item.label, price: 0}]);
     if (draft.layout.cafe.removed) amenities.unshift(["cafe", {label: "Café", price: 0}]);
     const offers = Object.entries(equipment).filter(([type]) => !types.has(type))
-      .map(([type, offer]) => ["unit-" + type, offer]);
+      .flatMap(([type, offer]) => type === "restaurant" ? [
+        ["unit-restaurant", {...offer, label: "Restaurant · Standard"}],
+        ["unit-restaurant-compact", {label: "Restaurant · Compact", price: restaurantLayouts.compact.price}],
+      ] : [["unit-" + type, offer]]);
     const gates = !draft.upgrades.gate || draft.placements.A03?.removed
       ? [["gate", {label: capacityUpgrades.gate.name, price: applied.upgrades.gate && !applied.placements.A03?.removed ? 0 : capacityUpgrades.gate.price}]] : [];
     return [...restores, ...offers, ...gates, ...amenities, ...Object.entries(repeatableAdditions)];
@@ -244,14 +248,16 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (old[key]?.removed && removedEquipment().some(item => item.id === key)) {
       return {id: key, plan: plan(draft.upgrades, {...old, [key]: {...old[key], removed: false}}), key};
     }
-    const type = key.replace(/^unit-/, "");
+    const compactRestaurant = key === "unit-restaurant-compact";
+    const type = compactRestaurant ? "restaurant" : key.replace(/^unit-/, "");
     if (Object.hasOwn(capacityNames, type)) {
       const {id, upgrades, placements} = airportLayouts.capacityBuild(draft.layout, draft.upgrades, type);
       return {id, plan: plan(upgrades, placements), key};
     }
-    const id = key.startsWith("unit-") ? nextNumber(key + "-")
+    const id = key.startsWith("unit-") ? nextNumber("unit-" + type + "-")
       : Object.hasOwn(repeatableAdditions, key) ? nextNumber(key + "-new-") : key;
     const locations = {...old, [id]: {x: 0, z: key === "tree" ? 49 : 14}};
+    if (type === "restaurant") locations[id].seating = compactRestaurant ? "compact" : "standard";
     if ((layoutAdditions[key] ?? equipment[type])?.type === "shop") locations[id].walkIn = true;
     if (id === "cafe") locations.cafe = {...old.cafe, removed: false};
     if (id === "extra-restrooms") {
@@ -486,7 +492,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     removeButton.hidden = inspector.hidden || (removeButton.disabled && !selected.rotations);
     removeButton.title = removeButton.disabled ? selected.label + " must stay in the airport." : "Remove (Delete)";
     const isCafe = selected?.type === "cafeUnit";
-    gateLayouts.hidden = (!isCafe && selected?.type !== "gate") || inspector.hidden;
+    const isRestaurant = selected?.type === "restaurant";
+    gateLayouts.hidden = (!isCafe && !isRestaurant && selected?.type !== "gate") || inspector.hidden;
     keep.hidden = !grab || !selected?.rotations || (!!pending && selected.type !== "gate");
     keep.textContent = grab?.airfieldPreview ? "Confirm turn" : selected?.type === "gate" ? "Place gate" : "Keep position";
     keep.title = grab?.airfieldPreview ? "Confirm airfield rotation (Enter)" : selected?.type === "gate"
@@ -497,19 +504,22 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       control(id).setAttribute("aria-pressed", String(pressed));
     }
     if (!gateLayouts.hidden) {
-      gateLayouts.setAttribute("aria-label", isCafe ? "Café size" : "Gate waiting area");
-      const layouts = isCafe ? {standard: "Standard", compact: "Compact"} : gateLayoutsForSeats;
+      gateLayouts.setAttribute("aria-label", isRestaurant ? "Restaurant size" : isCafe ? "Café size" : "Gate waiting area");
+      const layouts = isCafe || isRestaurant ? {standard: "Standard", compact: "Compact"} : gateLayoutsForSeats;
       gateLayouts.replaceChildren(...Object.entries(layouts).map(([id, label]) => {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.seating = id;
+        const restaurant = restaurantLayouts[id];
         const lounge = gateLounges[id];
-        const width = isCafe ? cafeLayouts[id].width : lounge.right - lounge.left;
-        const seats = isCafe ? starter.cafeTables.slice(0, cafeLayouts[id].tables)
+        const width = isRestaurant ? restaurant.width : isCafe ? cafeLayouts[id].width : lounge.right - lounge.left;
+        const seats = isRestaurant ? restaurant.tables.length * 2 : isCafe ? starter.cafeTables.slice(0, cafeLayouts[id].tables)
           .filter(table => !draft.placements[table.id]?.removed).length * 2 : lounge.benches.length * 6;
         button.append(label.split(" ")[0]);
         const size = document.createElement("small");
-        size.textContent = width.toFixed(1) + " m · " + seats + " seats";
+        const depth = isRestaurant ? restaurant.depth : isCafe ? cafeLayouts[id].depth : null;
+        const dimensions = width.toFixed(1) + (depth ? " × " + depth.toFixed(1) : "") + " m";
+        size.textContent = dimensions + " · " + seats + " seats";
         button.append(size);
         button.title = label + " · " + size.textContent;
         button.setAttribute("aria-pressed", String(selected.seating === id));

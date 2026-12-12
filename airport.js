@@ -27,7 +27,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const customFloor = Object.keys(layout.placements).some(id => /^wall-(screen|security|claim|lobby)/.test(id));
   const {road, parking} = layout.assets;
   const {rotateOffset, localPoint, stationPoint, gateDoor, gateDesk, gateBack, assetBounds, airfieldPoint, sideRoadDriveway} = airportLayouts;
-  const {restaurantTables, restaurantCounter, shopFixtures, venueEntry} = airportLayouts;
+  const {shopFixtures, venueEntry} = airportLayouts;
   const runwayDirections = airfieldTurn === 1 ? ["36", "18"] : airfieldTurn === 3 ? ["18", "36"] : ["09", "27"];
   const runwayName = airfieldTurn % 2 ? "18 / 36" : "09 / 27";
   function airfieldPose(x, z, angle) {
@@ -283,7 +283,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       return {position: [x + dx, floor, z + dz], angle: Math.PI + turn * Math.PI / 2, seated: false, venueId: id,
         access: [[x + ax, floor, z + az], [aisleX, floor, z + az], [aisleX, floor, 17.55]]};
     });
-  }), restaurants.flatMap(restaurant => venueSpots(restaurant, restaurantTables.flatMap(({x, z}) => [-1, 1].map(side =>
+  }), restaurants.flatMap(restaurant => venueSpots(restaurant, restaurant.tables.flatMap(({x, z}) => [-1, 1].map(side =>
     ({x: x + side * .9, z, angle: -side * Math.PI / 2, seated: true, visitDuration: 38}))))));
 
   const concourseLeft = terminalLeft + 2.4;
@@ -882,29 +882,36 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     merchandise(mesh, x - w * .28, floor + .94, z + d * .23, variant, 3);
   }
 
-  function drawRestaurant(mesh, {width, depth}) {
+  function drawRestaurant(mesh, {width, depth, tables, counter}) {
     mesh.rect(0, floor + .043, 0, width, depth, "#d0a577");
     for (let z = -depth / 2 + .34; z < depth / 2; z += .34) {
       mesh.rect(0, floor + .045, z, width - .07, .023, "#b58c68");
     }
-    const {x, z, width: w, depth: d} = restaurantCounter;
+    const {x, z, width: w, depth: d} = counter;
     mesh.box(x, floor, z, w - .12, .86, d - .12, "#38645c");
     mesh.box(x, floor + .85, z, w, .12, d, "#eddfc7");
-    for (let i = 0; i < 12; i++) mesh.box(-3.93 + i * .71, floor + .15, z + d / 2 - .05, .52, .64, .036, "#527970");
-    for (let i = 0; i < 5; i++) {
-      mesh.box(-3.1 + i * .65, floor + .97, z, .5, .06, .42, "#7b8580");
-      mesh.ring(-3.1 + i * .65, floor + 1.04, z, .19, .17, .135, ["#bf8050", "#8c9b64", "#e9c78a"][i % 3], 10);
+    const panels = Math.round(w / .72);
+    for (let i = 0; i < panels; i++) {
+      mesh.box(x - w / 2 + (i + .5) * w / panels, floor + .15, z + d / 2 - .05, .52, .64, .036, "#527970");
     }
-    mesh.box(2.87, floor + .97, z - .12, .98, .59, .58, "#848f89");
-    mesh.box(2.87, floor + 1.06, z + .18, .8, .35, .04, "#4d605a");
-    for (const dx of [-3.7, 3.7]) mesh.box(dx, floor, -depth / 2 + .14, .13, 2.14, .14, "#655846");
-    mesh.box(0, floor + 1.81, -depth / 2 + .14, 5.25, .33, .16, "#324d46");
-    for (const dx of [-1.65, 0, 1.65]) {
-      mesh.box(dx, floor + 1.86, -depth / 2 + .24, 1.38, .23, .048, "#f0dfb8");
-      for (let line = 0; line < 3; line++) mesh.box(dx, floor + 1.9 + line * .056, -depth / 2 + .27,
-        .68 + line * .1, .018, .015, "#67766a");
+    const servingStations = w > 10 ? [-w / 4, w / 4] : [0];
+    for (const station of servingStations) {
+      for (let i = 0; i < 5; i++) {
+        const panX = station - 2.65 + i * .65;
+        mesh.box(panX, floor + .97, z, .5, .06, .42, "#7b8580");
+        mesh.ring(panX, floor + 1.04, z, .19, .17, .135, ["#bf8050", "#8c9b64", "#e9c78a"][i % 3], 10);
+      }
+      mesh.box(station + 2.18, floor + .97, z - .12, .98, .59, .58, "#848f89");
+      mesh.box(station + 2.18, floor + 1.06, z + .18, .8, .35, .04, "#4d605a");
+      for (const post of [-2.85, 2.85]) mesh.box(station + post, floor, -depth / 2 + .14, .13, 2.14, .14, "#655846");
+      mesh.box(station, floor + 1.81, -depth / 2 + .14, 5.25, .33, .16, "#324d46");
+      for (const dx of [-1.65, 0, 1.65]) {
+        mesh.box(station + dx, floor + 1.86, -depth / 2 + .24, 1.38, .23, .048, "#f0dfb8");
+        for (let line = 0; line < 3; line++) mesh.box(station + dx, floor + 1.9 + line * .056, -depth / 2 + .27,
+          .68 + line * .1, .018, .015, "#67766a");
+      }
     }
-    for (const {x, z} of restaurantTables) {
+    for (const {x, z} of tables) {
       mesh.box(x, floor, z, .18, .66, .3, "#665548");
       mesh.box(x, floor + .65, z, 1.12, .112, .84, "#f4e7ce");
       for (const side of [-1, 1]) {
