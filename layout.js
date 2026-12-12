@@ -599,8 +599,9 @@ const airportLayouts = (() => {
       ...(!layout.cafe.removed || placements["plant-cafe"] ? [{id: "plant-cafe",
         ...localPoint(layout.cafe, layout.cafe.width / 2 - .55, 3.2), scale: 1.3}] : []),
       {id: "plant-west-entrance", x: -34.5, z: 26.95, scale: 1.3},
-      {id: "plant-east-entrance", x: -12.8, z: 26.95, scale: 1.3},
-      ...(!baggageClaim.leftX ? [{id: "plant-arrivals-entry", x: right - .6, z: front - .66, scale: 1.1}] : []),
+      // Leave the queue ends open for new stations. Restore any explicitly saved plants.
+      ...[{id: "plant-east-entrance", scale: 1.3}, {id: "plant-arrivals-entry", scale: 1.1}]
+        .filter(({id}) => placements[id]),
       {id: "plant-concourse", x: right - 1.15, z: back + .8, scale: 1.2},
       {id: "plant-arrivals", x: buildingRight - 1, z: front - 1, scale: 1.25},
       ...layout.gates.flatMap(({id, frame, seating}) => [9.7, 14.1].flatMap((z, index) => {

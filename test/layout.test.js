@@ -118,9 +118,14 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   assert.equal(desk.item.x, 10.65);
   assert.equal(constructionCost(base, desk), 110000);
   const lane = airportLayouts.capacitySite(base.layout, {}, "security");
-  assert.ok(lane.issue);
+  assert.equal(lane.issue, "");
   assert.equal(lane.item.turn, 0);
+  assert.equal(lane.item.x, -10.35);
   assert.equal(lane.item.z, base.layout.security.checkpointZ);
+  const both = airportLayouts.capacitySite(lane.layout, lane.upgrades, "checkIn");
+  assert.equal(both.issue, "");
+  assert.equal(both.layout.security.banks.length, 3);
+  assert.equal(both.layout.checkIn.banks.length, 3);
   const carousel = airportLayouts.capacitySite(base.layout, {}, "carousel");
   assert.match(carousel.issue, /arrivals area beside the existing carousel/);
   assert.equal(carousel.item.z, base.layout.baggageClaim.carousels[0].z);
@@ -141,6 +146,22 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   assert.equal(site.placements.A03.standalone, true);
   assert.equal(site.layout.terminal.left, x);
   assert.equal(constructionCost(base, site), constructionCost(base, expanded) + 140000);
+});
+
+test("the queue area keeps custom positions for plants removed from the starter layout", () => {
+  const saved = {
+    "plant-east-entrance": {x: -11, z: 15.8},
+    "plant-arrivals-entry": {x: -14.5, z: 16.85}
+  };
+  const starter = plan({}, {});
+  assert.ok(starter.layout.landscape.every(({id}) => !Object.hasOwn(saved, id)));
+  const restored = readPlacements({}, saved);
+  assert.ok(restored, placementProblem(withUpgrades({}, {placements: saved})));
+  const plants = plan({}, restored).layout.landscape;
+  for (const [id, {x, z}] of Object.entries(saved)) {
+    const plant = plants.find(plant => plant.id === id);
+    assert.deepEqual([plant.x, plant.z], [x, z]);
+  }
 });
 
 test("capacity suggestions follow player-built checkpoints and arrivals areas", () => {
