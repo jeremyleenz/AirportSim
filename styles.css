@@ -569,13 +569,14 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 .planner-selection-actions button, #planner-gate-layouts button:not([aria-pressed="true"]), #planner-discard button, .planner-message button { background: #253c44; flex: 1; }
 #planner-gate-layouts button { flex: 1; white-space: nowrap; flex-direction: column; gap: 3px; min-height: 50px; }
 #planner-gate-layouts small { font-size: .77rem; font-weight: 500; }
+#planner-clear { color: #ffb7a7; white-space: nowrap; }
 #planner-keep { flex: 0 0 auto; color: var(--mint); }
 @media (min-width: 651px) {
   .planner-message button { flex: 0 0 auto; }
 }
 @media (max-width: 650px) {
-  .planner-message:has(#planner-keep:not([hidden])) { flex-wrap: wrap; justify-content: center; }
-  .planner-message:has(#planner-keep:not([hidden])) #planner-feedback { flex-basis: 100%; text-align: center; }
+  .planner-message:has(:is(#planner-keep, #planner-clear):not([hidden])) { flex-wrap: wrap; justify-content: center; }
+  .planner-message:has(:is(#planner-keep, #planner-clear):not([hidden])) #planner-feedback { flex-basis: 100%; text-align: center; }
 }
 .planner-selection-actions button { padding: 0 9px; }
 #planner-gate-layouts { margin-top: 6px; min-width: min(320px, calc(100vw - 34px)); }

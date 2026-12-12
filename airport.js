@@ -22,6 +22,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     front: terminalFrontZ, doorZ, doorWidth};
   const buildingLeft = Math.min(terminalLeft, claimLeft);
   const buildingRight = Math.max(terminalRight, claimRight);
+  const customFloor = Object.keys(layout.placements).some(id => /^wall-(screen|security|claim|lobby)/.test(id));
   const {road, parking} = layout.assets;
   const {rotateOffset, localPoint, stationPoint} = airportLayouts;
   function rotateModel(x, z, turn, targetZ = z) {
@@ -38,8 +39,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const checkInDesks = checkInQueue.banks.flatMap(({id, desks, deskZ, turn}) => desks.map(x => ({id, x, z: deskZ, turn})));
   const securityBelt = {...layout.security.belt, surfaceY: floor + layout.security.belt.surfaceHeight};
   const securityQueue = {...layout.security, belt: securityBelt};
-  const firstDesk = checkInDesks.reduce((leftmost, desk) => desk.x < leftmost.x ? desk : leftmost);
-  const sorterUnderfloor = checkInDesks.some(desk => desk.turn) ||
+  const firstDesk = checkInDesks.slice().sort((a, b) => a.x - b.x)[0];
+  const sorterUnderfloor = !firstDesk || checkInDesks.some(desk => desk.turn || Math.abs(desk.z - sortingBeltZ) > 1.7) ||
     (!legacySortingBelt && securityQueue.banks.some(({x, turn}) => turn || x > firstDesk.x));
   const sortingBeltY = floor + (sorterUnderfloor ? -.53 : .39);
   const sortingBeltTail = [[baggageTransfer[0], sortingBeltY, sortingBeltZ],
@@ -92,23 +93,31 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       ...spot, aisleX: turn % 2 ? aisle.x : spot.position[0], aisleZ: turn % 2 ? z - 4.25 : aisle.z
     }));
   }));
-  const sidewaysClaimItems = airportLayouts.planningItems(layout).filter(item =>
-    (item.type === "carousel" || item.type === "claimSeats") && item.turn % 2);
-  const claimStanding = Array.from({length: claimStandingRows.length * 9}, (_, index) => {
+  const walkingMap = airportLayouts.walkingMap(layout);
+  const claimObstacles = airportLayouts.planningItems(layout).filter(item =>
+    ["carousel", "claimSeats", "stall", "shop", "seating", "plant", "cafe"].includes(item.type));
+  const standing = Array.from({length: claimStandingRows.length * 9}, (_, index) => {
     const row = Math.floor(index / 9);
     const x = claimLeft + seatOffset + 2 + index % 9 * .77 + (row % 2) * .23;
     const z = claimStandingRows[row] + (index * 7 % 5 - 2) * .06;
     return {position: [x, floor, z], aisleZ: z, angle: index * 2.4, seated: false};
-  }).filter(({position: [x, , z]}) => !sidewaysClaimItems.some(item =>
-    Math.abs(x - item.x - item.offsetX) < item.width / 2 + .3 && Math.abs(z - item.z) < item.depth / 2 + .3));
+  });
+  const carousels = layout.baggageClaim.carousels.map(claimCarousel);
+  const relocated = layout.baggageClaim.carousels.some(({x, z}) => x + 3.275 < claimLeft || z < (claimBackZ ?? layout.restrooms.dividerZ));
+  const claimStanding = (relocated ? carousels.flatMap(belt => belt.waitingSpots.filter((_, i) => i % 3 === 2)
+    .map(({position, angle}) => ({position, aisleZ: position[2], angle, seated: false}))) : standing)
+    .filter(({position: [x, , z]}) => walkingMap.open([x, floor, z]) && !claimObstacles.some(item =>
+      !(relocated && item.type === "carousel") &&
+      Math.abs(x - item.x - item.offsetX) < item.width / 2 + .3 && Math.abs(z - item.z) < item.depth / 2 + .3));
   const baggageClaim = {
     entranceZ: claimRoom.doorZ,
     entranceX: claimDoorX,
     approachZ: claimApproachZ,
     aisleZ: claimAisleZ,
-    carousels: layout.baggageClaim.carousels.map(claimCarousel),
+    carousels,
     claimSeats, claimStanding,
-    label: claimLabel ?? [(claimRoom.left + claimRoom.right) / 2, 1.1, (claimRoom.back + claimRoom.front) / 2]
+    label: layout.baggageClaim.carousels.length ? [layout.baggageClaim.carousels[0].x + 3.275, 1.35, layout.baggageClaim.carousels[0].z]
+      : claimLabel ?? [(claimRoom.left + claimRoom.right) / 2, 1.1, (claimRoom.back + claimRoom.front) / 2]
   };
   const {queueRows, queueSpacing} = airportLayouts;
   const loungeAt = x => gates.find(gate => gate.x === x).lounge;
@@ -183,8 +192,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
   function deskBeltFeed(x, z) {
     const desk = checkInDesks.find(desk => desk.x === x && desk.z === z);
-    if (desk?.turn) {
-      const top = localPoint(desk, -.22, 0), outlet = localPoint(desk, -.22, -.4);
+    if (desk?.turn || Math.abs(z - sortingBeltZ) > 1.7 || z <= sortingBeltZ + .35) {
+      const top = localPoint(desk ?? {x, z}, -.22, 0), outlet = localPoint(desk ?? {x, z}, -.22, -.4);
       return [[top.x, floor + .754, top.z], [outlet.x, floor + .16, outlet.z],
         [outlet.x, sortingBeltY, outlet.z], [outlet.x, sortingBeltY, sortingBeltZ]];
     }
@@ -461,36 +470,6 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
   }
 
-  function securityCheckpoint(mesh) {
-    const {banks, checkpointZ, portalOffsetX, portalWidth} = securityQueue;
-    const openings = banks.flatMap(({x, turn, exitX}) => {
-      if (turn) return [[exitX - .55, exitX + .55]];
-      const portalX = x + portalOffsetX;
-      const beltX = x + securityBelt.offsetX;
-      return [[beltX - .56, beltX + .56], [portalX - portalWidth / 2, portalX + portalWidth / 2]];
-    });
-    screeningApproachWall(mesh, checkpointZ, openings);
-  }
-
-  function securitySideWalls(mesh) {
-    const {checkpointZ} = securityQueue;
-    if (securityEndX !== undefined && securityEndX !== claimInsetX && restrooms?.lobbyEntryZ === undefined) {
-      securityPartition(mesh, securityEndX, (checkpointZ + terminalFrontZ) / 2, terminalFrontZ - checkpointZ, false);
-    }
-    securityPartition(mesh, cafeBoundaryX, (checkpointZ + terminalFrontZ) / 2, terminalFrontZ - checkpointZ, false);
-  }
-
-  function screeningApproachWall(mesh, z, openings) {
-    const edge = securityEndX ?? terminalRight;
-    let start = cafeBoundaryX;
-    for (const [left, right] of openings.sort((a, b) => a[0] - b[0])) {
-      const end = Math.min(left, edge);
-      if (end > start) securityPartition(mesh, (start + end) / 2, z, end - start, true);
-      start = Math.max(start, right);
-    }
-    if (edge > start) securityPartition(mesh, (start + edge) / 2, z, edge - start, true);
-  }
-
   function screeningLane(mesh, x) {
     const {checkpointZ, portalOffsetX, portalWidth} = securityQueue;
     const {offsetX, surfaceY, entryZ, exitZ} = securityBelt;
@@ -540,16 +519,6 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       ...securityQueue.banks.map(bank => unit(bank, securityQueue, "#cbd8d1"))];
   }
 
-  function terminalSideWall(mesh, x, endZ, doors) {
-    let startZ = terminalBackZ;
-    for (const {z, width} of doors.sort((a, b) => a.z - b.z)) {
-      const near = z - width / 2;
-      wall(mesh, x, (startZ + near) / 2, near - startZ, false, 1.15);
-      startZ = z + width / 2;
-    }
-    wall(mesh, x, (startZ + endZ) / 2, endZ - startZ, false, 1.15);
-  }
-
   function concourseDoor(mesh, x, z, width) {
     for (const offset of [-width / 2, width / 2]) mesh.box(x + offset, floor, z, .14, 1.48, .25, frame);
     mesh.box(x, floor + 1.43, z, width + .14, .16, .25, teal);
@@ -572,14 +541,16 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const buildingWidth = buildingRight - buildingLeft;
     mesh.box(buildingCenter, .031, centerZ, buildingWidth + .1, .75, depth + .10, "#bdc9c1");
     mesh.box(buildingCenter, .46, centerZ, buildingWidth + .4, .32, depth + .34, "#ecede1");
-    mesh.rect(centerX, floor + .006, centerZ, width, depth, warm);
-    const {checkpointZ} = securityQueue;
-    mesh.rect(centerX, floor + .008, (terminalBackZ + checkpointZ) / 2, width, checkpointZ - terminalBackZ, "#dce7db");
-    mesh.rect((cafeBoundaryX + terminalLeft) / 2, floor + .008, (checkpointZ + terminalFrontZ) / 2,
-      cafeBoundaryX - terminalLeft, terminalFrontZ - checkpointZ, "#dce7db");
-    mesh.rect(centerX, floor + .010, 17.1, width, 3.6, "#e9ece3");
-    for (let x = terminalLeft + .15; x < terminalRight; x += 1.9) mesh.rect(x, floor + .013, centerZ, .032, depth, "#c5cec6");
-    for (let z = terminalBackZ + .12; z < terminalFrontZ; z += 1.42) mesh.rect(centerX, floor + .015, z, width, .034, "#c8cfc5");
+    mesh.rect(buildingCenter, floor + .006, centerZ, buildingWidth, depth, warm);
+    if (!customFloor) {
+      const {checkpointZ} = securityQueue;
+      mesh.rect(centerX, floor + .008, (terminalBackZ + checkpointZ) / 2, width, checkpointZ - terminalBackZ, "#dce7db");
+      mesh.rect((cafeBoundaryX + terminalLeft) / 2, floor + .008, (checkpointZ + terminalFrontZ) / 2,
+        cafeBoundaryX - terminalLeft, terminalFrontZ - checkpointZ, "#dce7db");
+      mesh.rect(centerX, floor + .010, 17.1, width, 3.6, "#e9ece3");
+    }
+    for (let x = buildingLeft + .15; x < buildingRight; x += 1.9) mesh.rect(x, floor + .013, centerZ, .032, depth, "#c5cec6");
+    for (let z = terminalBackZ + .12; z < terminalFrontZ; z += 1.42) mesh.rect(buildingCenter, floor + .013, z, buildingWidth, .034, "#c8cfc5");
     let wallStart = buildingLeft;
     const backWall = equipment("wall-back");
     for (const gate of gates.slice().sort((a, b) => a.x - b.x)) {
@@ -592,11 +563,6 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     wall(backWall, (wallStart + buildingRight) / 2, terminalBackZ, buildingRight - wallStart, true, 2.6);
     wall(equipment("wall-west"), buildingLeft, centerZ, depth, false, 2.52);
     wall(equipment("wall-east"), buildingRight, centerZ, depth, false, 2.52);
-    if (claimInsetX === undefined) {
-      const sideDoors = [{z: claimRoom.doorZ, width: claimRoom.doorWidth}];
-      if (restrooms) sideDoors.push({z: restrooms.doorZ, width: restrooms.doorWidth});
-      terminalSideWall(mesh, claimDoorX, terminalFrontZ, sideDoors);
-    }
     const frontDoors = [[-9, 9], [exitLeft, exitRight]].sort((a, b) => a[0] - b[0]);
     const frontWall = equipment("wall-front");
     wallStart = buildingLeft;
@@ -632,7 +598,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       return model;
     };
     for (const {id, x, z, turn = 0} of sharedBenches) bench(orientedEquipment(id, x, z, turn), 0, 0, "#63836c");
-    if (seatingNook) drawSeatingNook(mesh);
+    if (seatingNook && !customFloor) drawSeatingNook(mesh);
     if (restrooms?.lobbyEntryZ !== undefined) drawToiletLobbyBesideCheckIn(mesh);
     else if (restrooms?.direction === -1) drawEarlierConcourse(mesh);
     else if (restrooms) restroomLobby(mesh);
@@ -668,16 +634,12 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       kiosk.box(x, floor + .81, z + .46, 3.15, .14, .61, "#e7d7b7");
       for (const dx of [-1.1, -.55, .65, 1.13]) kiosk.box(x + dx, floor + .95, z + .41, .25, .27, .26, "#d6a46c");
     }
-    securityCheckpoint(equipment("wall-screening"));
-    securitySideWalls(mesh);
-    if (!layout.placements["wall-screened"]?.removed) {
-      screeningApproachWall(equipment("wall-screened"), layout.walls.screenedWall,
-        securityQueue.banks.map(({exitX}) => [exitX - .64, exitX + .64]));
-    }
-
-    for (const {id, x, z, endX, endZ} of layout.drawnWalls) {
-      const width = Math.hypot(endX - x, endZ - z);
-      if (width > 0) wall(equipment(id), (x + endX) / 2, (z + endZ) / 2, width, z === endZ, 1.35);
+    const screens = new Set(layout.interiorWalls.filter(wall => wall.screen).map(wall => wall.id));
+    for (const {id, x, z, endX, endZ} of layout.solidWalls) {
+      const length = Math.hypot(endX - x, endZ - z);
+      if (!length) continue;
+      const draw = screens.has(id) ? securityPartition : wall;
+      draw(equipment(id), (x + endX) / 2, (z + endZ) / 2, length, z === endZ, 1.15);
     }
 
     return objects;
@@ -818,11 +780,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   function baggageBeltScene() {
+    if (!firstDesk) return [];
     const mesh = new Mesh();
     const drawBelt = (mesh, from, to) => {
       const [x, y, z] = from;
       const [nextX, nextY, nextZ] = to;
       const length = Math.hypot(nextX - x, nextZ - z);
+      if (length < .001) return;
       const dx = .29 * (nextZ - z) / length;
       const dz = .29 * (x - nextX) / length;
       const a = [x + dx, y - .02, z + dz], b = [x - dx, y - .02, z - dz];
@@ -873,21 +837,19 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const {left, right, back, front, doorZ, doorWidth} = claimRoom;
     const x = (left + right) / 2;
     const z = (back + front) / 2;
-    mesh.rect(x, floor + .025, z, right - left, front - back, "#d0dfdd");
-    for (let tileZ = back + 1.35; tileZ < front - .2; tileZ += 1.35) {
-      mesh.rect(x, floor + .027, tileZ, right - left, .028, "#aebfbc");
+    if (!customFloor) {
+      mesh.rect(x, floor + .025, z, right - left, front - back, "#d0dfdd");
+      for (let tileZ = back + 1.35; tileZ < front - .2; tileZ += 1.35) {
+        mesh.rect(x, floor + .027, tileZ, right - left, .028, "#aebfbc");
+      }
+      for (let tileX = left + 1.45; tileX < right - .2; tileX += 1.45) {
+        mesh.rect(tileX, floor + .028, z, .028, front - back, "#aebfbc");
+      }
     }
-    for (let tileX = left + 1.45; tileX < right - .2; tileX += 1.45) {
-      mesh.rect(tileX, floor + .028, z, .028, front - back, "#aebfbc");
-    }
-    if (claimInsetX !== undefined) {
-      const doorLeft = claimDoorX - doorWidth / 2;
-      const doorRight = claimDoorX + doorWidth / 2;
-      wall(mesh, (left + doorLeft) / 2, back, doorLeft - left, true, 1.28);
-      wall(mesh, (doorRight + right) / 2, back, right - doorRight, true, 1.28);
-      wall(mesh, left, z, front - back, false, 1.28);
+    const hasDoor = !layout.placements["wall-claim-1"] && !layout.placements["wall-claim-2"];
+    if (hasDoor && claimInsetX !== undefined) {
       concourseDoor(mesh, claimDoorX, back, doorWidth);
-    } else {
+    } else if (hasDoor) {
       for (const edge of [doorZ - doorWidth / 2, doorZ + doorWidth / 2]) {
         mesh.box(claimDoorX, floor, edge, .25, 1.47, .14, frame);
       }
@@ -953,15 +915,12 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const depth = dividerZ - terminalBackZ;
     const width = lobbyRight - lobbyLeft;
     const center = (lobbyLeft + lobbyRight) / 2;
-    if (restrooms.lobbyLeft !== undefined) {
-      terminalSideWall(mesh, doorX, dividerZ, [{z: doorZ, width: doorWidth}]);
-    }
-    mesh.rect(center, floor + .03, (terminalBackZ + dividerZ) / 2, width, depth, "#dee5da");
-    wall(mesh, center, dividerZ, width, true, 1.15);
+    if (!customFloor) mesh.rect(center, floor + .03, (terminalBackZ + dividerZ) / 2, width, depth, "#dee5da");
+    if (layout.placements["wall-lobby-1"] || layout.placements["wall-lobby-2"]) return;
     for (const offset of [-doorWidth / 2, doorWidth / 2]) mesh.box(doorX, floor, doorZ + offset, .26, 1.55, .15, teal);
     mesh.box(doorX, floor + 1.46, doorZ, .28, .22, doorWidth + .2, teal);
     mesh.rect(doorX, floor + .041, doorZ, .62, doorWidth, "#8fb5ac");
-    bench(mesh, lobbyRight - 3.8, dividerZ - .72, "#789f97", -1);
+
   }
 
   function drawRestroomStall({roomSize}) {
@@ -1122,7 +1081,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     queueRows, queueSpacing, bridgePath, boardingPath, boardingExit, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, cafeLabel, airsideExit,
     restroomStalls,
     restroomLabel: restroomStalls[0] ? [restroomStalls[0].position[0], floor + 2.6, restroomStalls[0].position[2]] : null,
-    drawnWalls: layout.drawnWalls, concourseLeft, concourseRight, entranceZ: layout.entranceZ, corridorZ: layout.corridorZ, terminalBackZ,
+    drawnWalls: layout.drawnWalls, walkingMap,
+    concourseLeft, concourseRight, entranceZ: layout.entranceZ, corridorZ: layout.corridorZ, terminalBackZ,
     checkIn: checkInQueue,
     security: securityQueue
   };

@@ -465,9 +465,9 @@
       createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
       createLabel("BAGGAGE CLAIM", ...airport.baggageClaim.label, "baggageClaim"),
       ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
-      ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, 16.55, "sharedSeats")] : []),
+      ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, sharedSeats[0].position[2], "sharedSeats")] : []),
       ...(restroomLabel ? [createLabel("TOILETS", ...restroomLabel)] : []),
-      createLabel("SECURITY", bankCenter("security", "exitX"), 2.75, security.exitZ, "security"),
+      createLabel("SECURITY", bankCenter("security"), 2.75, bankCenter("security", "z"), "security"),
       createLabel("CHECK-IN", bankCenter("checkIn"), 4.6, bankCenter("checkIn", "deskZ"), "checkIn"),
       createLabel("DEPARTURES", 1.7, 1.65, 15.55, "concourse"),
       createLabel("RWY 09 / 27", -22, .05, airport.runwayZ - 9.4)
