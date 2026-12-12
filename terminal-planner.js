@@ -18,6 +18,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const tray = control("tray"), buildButton = control("build"), categories = control("categories");
   const tip = control("tip"), pin = control("pin"), redo = control("redo");
   const discard = control("discard"), terminalButton = document.getElementById("planner-terminal");
+  const areas = control("areas");
+  let grounds, activeIds, views;
+  const outdoorCategories = new Set(["infrastructure", "landscaping"]);
   let category = "terminal", demolish, future, draftCost, selectionPoint;
   const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
   const gridOriginX = starter.checkIn.banks[0].x;
@@ -43,6 +46,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function load(opening, dayLabel) {
+    grounds = false;
+    views = {};
+    category = "terminal";
     flowEnabled = false;
     budget = opening.cash;
     applied = plan(opening.upgrades, opening.placements);
@@ -57,7 +63,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     panel.querySelector("#planner-opening").textContent = dayLabel;
     panel.hidden = false;
     canvas.tabIndex = 0;
-    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D F Delete B W X Escape Control+Z Control+Shift+Z");
+    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D F G Delete B W X Escape Control+Z Control+Shift+Z");
     paint();
   }
 
@@ -70,10 +76,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function fit() {
     const {terminal, baggageClaim, airfield, assets} = draft.layout;
-    const left = Math.min(-52, terminal.left - 4), right = Math.max(52, baggageClaim.outerX + 4);
-    const back = airfield.runwayZ - 9;
-    const front = Math.max(terminal.front + 5, assets.parking.z + (assets.parking.turn % 2 ? assets.parking.width : assets.parking.depth) / 2 + 4);
-    frame((left + right) / 2, (back + front) / 2, right - left + 10, (right - left + front - back) * .46);
+    const left = Math.min(-52, terminal.left - 4, assets.road.x - assets.road.width/2, assets.tower.x - 4);
+    const right = Math.max(52, baggageClaim.outerX + 4, assets.road.x + assets.road.width/2, assets.tower.x + 4);
+    const back = Math.min(airfield.runwayZ - 9, assets.tower.z - 4);
+    const front = Math.max(terminal.front + 5, assets.tower.z + 4, assets.parking.z + (assets.parking.turn % 2 ? assets.parking.width : assets.parking.depth) / 2 + 4);
+    frame((left + right) / 2, (back + front) / 2, (right - left + front - back) * .79, (right - left + front - back) * .51);
   }
 
   function focusTerminal() {
@@ -83,6 +90,28 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     frame((terminal.left + baggageClaim.outerX) / 2, (terminal.front + terminal.back) / 2,
       (width + depth) * .86, (width + depth) * .51 + 12);
   }
+
+  function changeArea(outdoors) {
+    if (grounds === outdoors) return;
+    const {zoom, x, y, width, height} = renderer.view;
+    views[grounds] = {zoom, x, y, width, height, category, flowEnabled};
+    grounds = outdoors;
+    abandonTool();
+    selectedId = selectionPoint = drawnDraft = focus = null;
+    const previous = views[grounds];
+    category = previous?.category ?? (grounds ? "infrastructure" : "terminal");
+    flowEnabled = previous?.flowEnabled ?? false;
+    if (previous && previous.width === width && previous.height === height) {
+      Object.assign(renderer.view, {zoom: previous.zoom, x: previous.x, y: previous.y});
+    } else if (grounds) fit();
+    else focusTerminal();
+    paint();
+    canvas.focus({preventScroll: true});
+  }
+
+  areas.addEventListener("click", event => {
+    if (event.target.dataset.area) changeArea(event.target.dataset.area === "grounds");
+  });
 
   function revealKeyboardSelection() {
     if (!selected) return;
@@ -251,6 +280,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function additionOptions() {
+    if (grounds) return category === "infrastructure"
+      ? placedItems.filter(protectedItem).map(item => [item.id, {label: item.label, price: 0}])
+      : [["tree", repeatableAdditions.tree], ["light", repeatableAdditions.light]];
     const types = new Set();
     const amenities = Object.entries(layoutAdditions).filter(([id, item]) => {
       if ((draft.placements[id] && !draft.placements[id].removed) || types.has(item.type)) return false;
@@ -263,7 +295,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       .map(([type, offer]) => ["unit-" + type, offer]);
     const gates = !draft.upgrades.gate || draft.placements.A03?.removed
       ? [["gate", {label: capacityUpgrades.gate.name, price: applied.upgrades.gate && !applied.placements.A03?.removed ? 0 : capacityUpgrades.gate.price}]] : [];
-    return [...restores, ...offers, ...gates, ...amenities, ...Object.entries(repeatableAdditions)];
+    return [...restores, ...offers, ...gates, ...amenities, ["plant", repeatableAdditions.plant]];
   }
 
   function belongsTo(model, id, layout) {
@@ -312,7 +344,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         panel.append(source);
         source.previewRenderer = world.createRenderer(source);
       }
-      const build = prospectiveBuild(key);
+      const build = category === "infrastructure" ? {id: key, plan: draft} : prospectiveBuild(key);
       const items = build && planningItems(build.plan.layout);
       const item = items?.find(item => item.id === build.id);
       const models = item && modelsFrom(build.plan, build.id);
@@ -320,7 +352,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const preview = source.previewRenderer;
       const width = Math.max(6, item.width + item.depth + (item.stand ? 22 : 1.6));
       preview.view.zoom = 141 / width;
-      const level = item.ground ? .8 : item.type === "tree" ? 1.1 : floor + .75;
+      const level = item.type === "light" ? 1.45 : item.type === "tree" ? 1.1 : item.ground ? .8 : floor + .75;
       const center = item.stand ? airportLayouts.localPoint(item, 0, 10) : {x: item.x + item.offsetX, z: item.z + item.offsetZ};
       preview.render(models, [center.x, level, center.z]);
       const image = source.toDataURL("image/png");
@@ -336,6 +368,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (tray.hidden) return;
     const restores = new Map(removedEquipment().map(item => [item.id, item.type]));
     const options = additionOptions().filter(([id]) => {
+      if (grounds) return true;
       const type = restores.get(id) ?? id.replace(/^unit-/, "");
       const group = Object.hasOwn(capacityUpgrades, type) ? "terminal"
         : ["chair", "seating", "claimSeats", "extra-seating-1", "extra-seating-2"].includes(type) ? "seating"
@@ -343,6 +376,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return category === group;
     });
     for (const button of categories.querySelectorAll("button")) {
+      button.hidden = outdoorCategories.has(button.dataset.category) !== grounds;
       button.setAttribute("aria-pressed", String(button.dataset.category === category));
     }
     const key = category + options.map(([id, offer]) => id + offer.price).join("|");
@@ -360,7 +394,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         const name = document.createElement("strong");
         name.textContent = label;
         const amount = document.createElement("small");
-        amount.textContent = currency.format(price);
+        amount.textContent = category === "infrastructure" ? "Locate" : currency.format(price);
         button.append(image, name, amount);
         return button;
       }));
@@ -369,6 +403,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     options.forEach(([, {price}], index) => {
       const tile = catalogue.children[index];
+      if (category === "infrastructure") {
+        tile.title = "Select and centre on the map";
+        return;
+      }
       const short = price + draftCost - budget;
       tile.lastChild.toggleAttribute("data-invalid", short > 0);
       tile.title = short > 0 ? "Preview only · " + currency.format(short) + " over budget" : "Place on the map";
@@ -429,7 +467,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function paint(message = "", rejected = false) {
     if (drawnDraft !== draft) {
-      placedItems = planningItems(draft.layout).filter(item => !item.hidden);
+      placedItems = airportLayouts.itemsInArea(draft.layout, grounds);
+      activeIds = new Set(placedItems.map(item => item.id));
+      for (const button of areas.children) button.setAttribute("aria-pressed", String((button.dataset.area === "grounds") === grounds));
+      control("draw-wall").hidden = flowButton.hidden = grounds;
+      buildButton.lastChild.textContent = grounds ? "Assets" : "Build";
+      buildButton.title = grounds ? "Airport assets (B)" : "Build (B)";
       const pickups = placedItems.flatMap(item => (item.stand ? [item, item.stand] : [item]).map(area =>
         ({mesh: footprint(area), x: item.x, z: item.z, stationId: item.id, pickOnly: true})));
       airportObjects = [...createAirport(draft.layout).terminalScene({editing: true}), ...pickups];
@@ -451,7 +494,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       if (spec) button.style.setProperty("--finish", spec.color);
     }
     cancel.hidden = !busy;
-    control("clear").hidden = !demolish;
+    control("clear").hidden = !demolish || grounds;
     const continuing = wallTool?.continuing || pending?.continuing || demolish;
     cancel.lastChild.textContent = continuing ? "Finish" : "Cancel";
     cancel.title = continuing ? "Finish (Esc)" : "Cancel (Esc)";
@@ -534,7 +577,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · $180/m")
       : demolish ? "Select items to remove"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
-      : tray.hidden ? "Select an item · Drag anywhere to pan" : "";
+      : !tray.hidden ? "" : grounds ? "Select outdoor equipment · Assets to locate or build"
+      : "Select an item · Drag anywhere to pan";
     const blocking = !draft.bypass && !busy && issue;
     setMessage(message || blocking || hint, rejected || Boolean(!message && blocking));
     requestRender();
@@ -673,10 +717,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function pickAt({x, y}, touch) {
     const hit = renderer.pickStation(x, y);
-    if (hit || !touch) return hit;
+    if (activeIds.has(hit)) return hit;
+    if (!touch) return null;
     for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8], [7, 7], [7, -7], [-7, 7], [-7, -7]]) {
       const nearby = renderer.pickStation(x + dx, y + dy);
-      if (nearby) return nearby;
+      if (activeIds.has(nearby)) return nearby;
     }
     return null;
   }
@@ -959,7 +1004,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       selectedId = id;
       const item = placedItems.find(item => item.id === id);
       selectionPoint = item && projectPoint(point, item.ground ? 0 : floor);
-      paint();
+      const inactive = !id && renderer.pickStation(point.x, point.y);
+      paint(inactive ? "Switch to " + (grounds ? "Terminal" : "Grounds") + " to edit this item" : "");
     }
   }
 
@@ -1106,7 +1152,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   });
   copyButton.addEventListener("click", duplicate);
   rotateButton.addEventListener("click", rotate);
-  terminalButton.addEventListener("click", focusTerminal);
+  terminalButton.addEventListener("click", () => {
+    if (grounds) changeArea(false);
+    focusTerminal();
+  });
   control("select").addEventListener("click", selectMode);
   control("deselect").addEventListener("click", selectMode);
   control("collapse").addEventListener("click", selectMode);
@@ -1150,7 +1199,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   removeButton.addEventListener("click", removeSelected);
   catalogue.addEventListener("click", event => {
     const button = event.target.closest("[data-build]");
-    if (button) startBuild(button.dataset.build);
+    if (!button) return;
+    if (category !== "infrastructure") return startBuild(button.dataset.build);
+    abandonTool();
+    selectionPoint = null;
+    selectedId = button.dataset.build;
+    paint();
+    const span = selected.width + selected.depth;
+    frame(selected.x, selected.z, Math.max(41, span * .9), Math.max(35, span * .62), 0);
+    canvas.focus({preventScroll: true});
   });
   gateLayouts.addEventListener("click", event => {
     const button = event.target.closest("[data-seating]");
@@ -1180,6 +1237,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       }
       return;
     }
+    if (key === "g") { event.preventDefault(); changeArea(!grounds); return; }
+    if (grounds && (key === "f" || key === "w")) return;
     if (key === "f") { event.preventDefault(); flowButton.click(); return; }
     if (key === "d" || key === "delete" || key === "r" || key === "b" || key === "w" || key === "x") {
       event.preventDefault();

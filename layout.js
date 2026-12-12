@@ -111,7 +111,8 @@ const airportLayouts = (() => {
     "extra-restrooms": {type: "toilets", label: "Two-stall restroom", price: 24000}
   };
   const repeatableAdditions = {
-    plant: {label: "Potted plant", price: 650}, tree: {label: "Tree", price: 900}
+    plant: {label: "Potted plant", price: 650}, tree: {label: "Tree", price: 900},
+    light: {label: "Streetlight", price: 1400}
   };
   const capacityIds = {gate: "A03", carousel: "carousel-2", checkIn: "check-in-3", security: "security-3"};
   const gateLayoutsForSeats = {standard: "Standard seating", compact: "Compact seating", open: "Open gate"};
@@ -126,7 +127,7 @@ const airportLayouts = (() => {
     compact: {width: 9.2, tables: 3, counterWidth: 5}
   };
   const cafeOrigin = {x: -25, z: 22.9};
-  const planted = /^(plant|tree)-new-[1-9]\d{0,3}$/;
+  const planted = /^(plant|tree|light)-new-[1-9]\d{0,3}$/;
   const doorId = /^door-[1-9]\d*$/;
   const floorId = /^floor-[1-9]\d*$/;
   const finishes = {
@@ -301,8 +302,8 @@ const airportLayouts = (() => {
       ({id: `light-road-${index + 1}`, type: "light", label: "Streetlight", x: x + fixed.road.x, z: 39.9 + street, height: 2.9})));
     for (const [id, position] of Object.entries(placements)) {
       if (!planted.test(id)) continue;
-      const type = id.startsWith("tree-") ? "tree" : "plant";
-      ornaments.push({id, type, label: repeatableAdditions[type].label, scale: 1, ...position});
+      const type = id.split("-")[0];
+      ornaments.push({id, type, label: repeatableAdditions[type].label, scale: 1, height: 2.9, ...position});
     }
     const pavement = [...layout.gates.map(aircraftStand), ...layout.gates.flatMap(taxiClearance)];
     return ornaments.filter(item => {
@@ -787,6 +788,11 @@ const airportLayouts = (() => {
       ...layout.interiorWalls.map(({id, label, x, z, endX, endZ, screen, custom}) => ({screen, custom, ...item(id, "partition", label, (x + endX) / 2, (z + endZ) / 2,
         Math.max(.36, Math.abs(endX - x)), Math.max(.36, Math.abs(endZ - z))), rotations: 4, start: {x, z}, end: {x: endX, z: endZ}}))
     ];
+  }
+
+  function itemsInArea(layout, grounds) {
+    // A gate's stand is outdoors but must always move together with the lounge.
+    return planningItems(layout).filter(item => !item.hidden && Boolean(item.ground && !item.stand) === grounds);
   }
 
   function placementArea(item, layout) {
@@ -1563,7 +1569,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    passengerFlow, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    itemsInArea, passengerFlow, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

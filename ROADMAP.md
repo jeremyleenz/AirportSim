@@ -38,9 +38,9 @@ New Queenstown signings require at least 90% average passenger satisfaction acro
 
 Tomorrow’s schedule shows the next day’s base pattern and active routes. Players can preview an unsigned route in that timetable before signing. Contract flights keep their advertised times across the three base timetable patterns.
 
-## 5. Build the terminal editor (in progress)
+## 5. Build the terminal editor (complete for MVP)
 
-Prioritise the terminal builder before expanding outdoor construction. Players should be able to rearrange a working terminal, understand the effect on passenger routes, and start the next shift with confidence.
+Players can rearrange a working terminal, inspect proposed passenger routes and adjust airport grounds before the next shift.
 
 ### Available in the layout planner
 
@@ -56,13 +56,13 @@ Players can draft several changes together, undo and redo edits, and see the tot
 
 Applying a layout saves the changed positions, capacity upgrades, and updated treasury together. Reopening the game restores the layout. Layouts saved by the first desk-and-lane planner continue to work.
 
-### Next steps in priority order
+### Completed development order
 
 1. **Terminal building fundamentals (complete).** Copy equipment or dividers with D or the action bar. Touch selection tolerates small movements. Rotation preserves the grab point and dividers snap to the drawing grid.
 2. **Rooms and walls (complete).** Draw a room in one edit, add doors on any interior divider and lay or lift oak, tile and carpet.
 3. **Passenger flow (complete).** Flow marks queue space, route overlap, reachability and blocked approaches. Select a destination to compare the saved and proposed walk.
 4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Flow shows reachability. Nearby gates share the available seats.
-5. **Airport grounds.** Once terminal editing works well, move the existing runway, taxiway, tower, road and parking controls into a separate mode. Keep the terminal as the default editing area and preserve outdoor layouts in existing saves.
+5. **Airport grounds (complete).** Terminal is the default. Grounds has its own map selection and Assets catalogue for the runway, taxiway, links, tower, road, car park, trees and lights. Both areas share the draft, budget and undo history. Existing outdoor placements load in place.
 
 ## 6. Expand airline contracts and airport capacity
 

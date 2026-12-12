@@ -763,3 +763,26 @@ test("catalogue furniture persists, rotates and supplies usable seats, stalls an
   const conflict = plan({}, {...placements, "unit-basin-2": {x: -39, z: 15}});
   assert.match(placementProblem(conflict.layout), /space between/);
 });
+
+test("Terminal and Grounds select disjoint items and preserve pre-mode outdoor moves", () => {
+  const previous = {
+    runway: {x: 0, z: -48}, taxiway: {x: 0, z: -24.2}, "taxi-link-west": {x: -42, z: -36.1},
+    "taxi-link-east": {x: 42, z: -36.1}, tower: {x: -48, z: 4}, road: {x: 2, z: 37},
+    parking: {x: -22, z: 51}, "tree-new-1": {x: -45, z: 49}
+  };
+  const loaded = plan({}, readPlacements({}, previous));
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded.placements)), previous);
+  const inside = airportLayouts.itemsInArea(loaded.layout, false);
+  const outside = airportLayouts.itemsInArea(loaded.layout, true);
+  assert.equal(inside.length + outside.length, planningItems(loaded.layout).filter(i => !i.hidden).length);
+  assert.ok(inside.some(i => i.type === "gate" && i.stand));
+  assert.ok(inside.every(i => !outside.some(other => other.id === i.id)));
+  for (const id of Object.keys(previous)) assert.ok(outside.some(i => i.id === id), id);
+  const mixed = plan({}, {...loaded.placements, "unit-chair-1": {x: -36, z: 17}, "light-new-1": {x: 6, z: 45}});
+  assert.equal(placementProblem(mixed.layout), "");
+  assert.equal(constructionCost(loaded, mixed), 2650);
+  const reloaded = plan({}, readPlacements({}, mixed.placements));
+  assert.equal(reloaded.layout.airfield.runwayZ, -48);
+  assert.ok(airportLayouts.itemsInArea(reloaded.layout, true).some(i => i.id === "light-new-1"));
+  assert.ok(airportLayouts.itemsInArea(reloaded.layout, false).some(i => i.id === "unit-chair-1"));
+});
