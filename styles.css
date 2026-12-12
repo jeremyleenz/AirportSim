@@ -687,18 +687,8 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   #planner-categories button { padding-inline: 5px; font-size: .81rem; }
 }
 
-.planner-name { align-items: center; }
-#planner-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#planner-areas { display: flex; padding: 3px; background: #0d1e25; border-radius: 11px; }
-#planner-areas button { flex: 1; min-height: 36px; padding: 0 13px; }
-@media (max-width: 950px) {
-  #planner-opening { display: none; }
-  .planner-name { display: flex; }
-  #planner-areas button { padding: 0 8px; font-size: .9rem; }
-}
 @media (max-width: 720px) {
   .planner-header { gap: 3px; }
-  #planner-areas button { padding: 0 5px; font-size: .82rem; }
   #planner-apply { padding-inline: 7px; }
 }
 @media (max-width: 380px) {
@@ -706,7 +696,6 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   .planner-name { margin: 0; }
   .planner-history { gap: 0; }
   .planner-header button { min-width: 36px; padding: 0 4px; }
-  #planner-areas button { padding: 0 4px; font-size: .75rem; }
 }
 
 #planner-add-wing { color: var(--mint); }

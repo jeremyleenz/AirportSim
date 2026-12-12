@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=75">
+  <link rel="stylesheet" href="styles.css?v=76">
   <script defer src="renderer.js?v=7"></script>
-  <script defer src="layout.js?v=56"></script>
+  <script defer src="layout.js?v=57"></script>
   <script defer src="airport.js?v=65"></script>
   <script defer src="passengers.js?v=67"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=44"></script>
+  <script defer src="terminal-planner.js?v=45"></script>
   <script defer src="game.js?v=132"></script>
 </head>
 <body>
@@ -223,10 +223,6 @@
         <button type="button" id="close-planner" title="Back to shift report" aria-label="Back to shift report" ><svg class="icon" aria-hidden="true"><use href="#tool-back"/></svg></button>
         <div class="planner-name">
           <h2 id="planner-title" tabindex="-1">Airport layout</h2>
-          <div id="planner-areas" role="group" aria-label="Editing area">
-            <button type="button" data-area="terminal" aria-pressed="true" title="Edit the terminal (G)">Terminal</button>
-            <button type="button" data-area="grounds" aria-pressed="false" title="Edit airport grounds (G)">Grounds</button>
-          </div>
           <p id="planner-opening"></p>
         </div>
         <div class="planner-history">
@@ -305,12 +301,11 @@
         <section id="planner-tray" aria-label="Build catalogue" hidden>
           <div class="planner-row">
             <div id="planner-categories" role="group" aria-label="Build categories">
-              <button type="button" data-category="infrastructure" hidden>Infrastructure</button>
-              <button type="button" data-category="landscaping" hidden>Landscaping</button>
               <button type="button" data-category="terminal">Terminal</button>
               <button type="button" data-category="seating">Seats</button>
               <button type="button" data-category="amenities">Services</button>
               <button type="button" data-category="scenery">Decor</button>
+              <button type="button" data-category="infrastructure">Infrastructure</button>
             </div>
             <button type="button" id="planner-collapse" title="Close catalogue (Esc)" aria-label="Close catalogue (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
           </div>

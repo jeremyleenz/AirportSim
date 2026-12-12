@@ -62,7 +62,7 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 2. **Rooms and walls (complete).** Draw a room in one edit, add doors on any interior divider and lay or lift oak, tile and carpet.
 3. **Passenger flow (complete).** Players spot congestion and long walks by watching passengers during shifts. The editor still checks essential access and security separation.
 4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Nearby gates share the available seats.
-5. **Airport grounds (complete).** Terminal is the default. Grounds has its own map selection and Assets catalogue for the runway, taxiway, links, tower, road, car park, trees and lights. Both areas share the draft, budget and undo history. Existing outdoor placements load in place.
+5. **Airport grounds (complete).** Select terminal equipment and grounds items on the same map. In Build, use Infrastructure to locate the runway, taxiway, links, tower, road and car park. Decor includes trees and lights alongside indoor items. Existing outdoor placements load in place.
 
 ## 6. Expand airline contracts and airport capacity
 
