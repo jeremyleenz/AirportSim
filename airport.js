@@ -918,6 +918,108 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
   }
 
+  function coffeeCup(mesh, x, y, z, color, size = 1) {
+    mesh.ring(x, y, z, .071 * size, .084 * size, .11 * size, color, 10);
+    mesh.ring(x, y + .11 * size, z, .061 * size, .061 * size, .008, "#80543a", 10);
+    mesh.box(x + .084 * size, y + .042 * size, z, .049 * size, .035 * size, .042 * size, color);
+  }
+
+  function drawCafe(mesh, {width, depth, counterX, counterWidth}) {
+    const walnut = "#73523d", darkWood = "#583f33", cream = "#f2e1c4", green = "#3c6460";
+    const dividerZ = -3.85, counterZ = -2.83;
+    mesh.rect(0, floor + .025, 0, width, depth, "#c69b71");
+    for (let row = 0, z = -depth / 2 + .23; z < depth / 2 - .14; row++, z += .43) {
+      mesh.rect(0, floor + .027, z, width - .07, .39, ["#bf9169", "#cba17a", "#d1a780", "#c49870"][row % 4]);
+      for (let x = -width / 2 + .8 + row % 3 * .73; x < width / 2 - .08; x += 2.5) {
+        mesh.rect(x, floor + .029, z, .023, .4, "#a37c57");
+      }
+    }
+    // The back display sits on the existing divider and all service equipment
+    // stays on the counter, leaving the table approaches open.
+    mesh.box(0, floor, dividerZ, width, .74, .21, darkWood);
+    mesh.box(0, floor + .74, dividerZ, width, .065, .27, cream);
+    for (let x = -width / 2 + .13; x < width / 2 - .08; x += .24) {
+      mesh.box(x, floor + .08, dividerZ + .11, .12, .59, .035, walnut);
+    }
+    const menus = counterWidth > 6 ? 3 : 2;
+    const menuWidth = menus * 1.28;
+    const menuBottom = floor + 1.57;
+    for (const x of [counterX - menuWidth / 2 + .05, counterX + menuWidth / 2 - .05]) {
+      mesh.box(x, floor + .8, dividerZ, .088, .89, .11, darkWood);
+    }
+    mesh.box(counterX, menuBottom - .08, dividerZ, menuWidth + .08, .56, .16, green);
+    for (let panel = 0; panel < menus; panel++) {
+      const x = counterX - menuWidth / 2 + (panel + .5) * 1.28;
+      mesh.box(x, menuBottom, dividerZ + .09, 1.13, .38, .045, "#2d4b48");
+      mesh.box(x - .16, menuBottom + .295, dividerZ + .119, .63, .034, .02, "#d8bb7a");
+      for (let line = 0; line < 3; line++) {
+        const y = menuBottom + .095 + line * .063;
+        mesh.box(x - .17, y, dividerZ + .12, .48 + .075 * (line % 2), .019, .02, cream);
+        mesh.box(x + .35, y, dividerZ + .12, .15, .019, .02, "#d8bb7a");
+      }
+    }
+    for (let x = counterX + counterWidth / 2 + .7; x < width / 2 - .4; x += 1.58) {
+      mesh.box(x, floor + .805, dividerZ, .58, .18, .21, "#8b6348");
+      for (let i = -1; i <= 1; i++) {
+        mesh.ring(x + i * .17, floor + .96, dividerZ, .092, .073, .16 + (i === 0 ? .075 : 0),
+          i ? "#63876e" : "#49735d", 6);
+      }
+    }
+
+    mesh.box(counterX, floor, counterZ, counterWidth - .15, .64, .82, darkWood);
+    mesh.box(counterX, floor + .13, counterZ + .409, counterWidth - .16, .5, .028, green);
+    for (let x = counterX - counterWidth / 2 + .19; x < counterX + counterWidth / 2 - .12; x += .18) {
+      mesh.box(x, floor + .145, counterZ + .429, .076, .464, .028, walnut);
+    }
+    mesh.box(counterX, floor + .63, counterZ, counterWidth + .06, .13, .98, cream);
+    const worktop = floor + .76;
+    const espressoX = counterX - counterWidth / 2 + 1.03;
+    mesh.box(espressoX, worktop, counterZ, 1.25, .37, .52, "#8b9c97");
+    mesh.box(espressoX, worktop + .31, counterZ + .265, 1.21, .15, .065, "#344649");
+    mesh.box(espressoX, worktop, counterZ + .28, 1.29, .065, .22, "#536463");
+    for (const dx of [-.31, .02, .35]) {
+      mesh.box(espressoX + dx, worktop + .21, counterZ + .295, .11, .115, .1, "#394641");
+      mesh.ring(espressoX + dx, worktop + .067, counterZ + .31, .063, .068, .093, cream, 10);
+      mesh.ring(espressoX + dx, worktop + .37, counterZ - .055, .072, .079, .09, cream, 10);
+    }
+    mesh.ring(espressoX + .91, worktop, counterZ, .129, .116, .23, "#5a6f6a", 10);
+    mesh.ring(espressoX + .91, worktop + .23, counterZ, .11, .14, .23, "#aa7b56", 10);
+    const displayX = counterX + counterWidth / 2 - .99;
+    mesh.box(displayX, worktop, counterZ, 1.54, .078, .66, walnut);
+    mesh.box(displayX, worktop + .39, counterZ, 1.56, .055, .65, "#b9cfbf");
+    for (const dx of [-.74, .74]) {
+      for (const dz of [-.28, .28]) mesh.box(displayX + dx, worktop + .07, counterZ + dz, .044, .33, .045, "#9eb5ab");
+    }
+    mesh.box(displayX, worktop + .225, counterZ - .125, 1.46, .032, .39, "#cea580");
+    for (let i = 0; i < 5; i++) {
+      const x = displayX + (i - 2) * .265;
+      mesh.ring(x, worktop + .079, counterZ + .1, .106, .083, .09, "#bf8b55", 8);
+      mesh.ring(x, worktop + .257, counterZ - .115, .091, .065, .079, i % 2 ? "#e4ae70" : "#a46744", 8);
+    }
+    const checkoutX = displayX - 1.18;
+    mesh.box(checkoutX, worktop, counterZ + .08, .37, .067, .28, "#677575");
+    mesh.box(checkoutX, worktop + .067, counterZ + .03, .32, .25, .079, "#425451");
+    mesh.box(checkoutX + .02, worktop + .114, counterZ + .074, .253, .146, .015, "#83a797");
+  }
+
+  function drawCafeTable(mesh) {
+    mesh.ring(0, floor, 0, .225, .225, .055, "#54473a", 10);
+    mesh.ring(0, floor + .055, 0, .103, .105, .55, "#665846", 8);
+    mesh.ring(0, floor + .6, 0, .58, .58, .065, "#855e46", 12);
+    mesh.ring(0, floor + .647, 0, .564, .564, .043, "#f0e4cc", 12);
+    for (const side of [-1, 1]) {
+      const z = side * .91;
+      for (const x of [-.2, .2]) mesh.box(x, floor, z, .065, .34, .36, "#735542");
+      mesh.box(0, floor + .28, z, .49, .105, .47, "#9b7457");
+      mesh.box(0, floor + .361, z, .475, .065, .457, "#588379");
+      mesh.box(0, floor + .31, side * 1.16, .48, .34, .105, "#6c5748");
+      mesh.box(0, floor + .416, side * 1.105, .432, .206, .065, "#648d80");
+    }
+    mesh.ring(.19, floor + .69, .13, .145, .145, .022, "#f7efdd", 12);
+    coffeeCup(mesh, .19, floor + .712, .13, "#97b4a9");
+    mesh.box(-.19, floor + .69, -.12, .15, .055, .108, "#b87b55");
+  }
+
   function terminal() {
     const mesh = new Mesh();
     const objects = [{mesh}];
@@ -983,27 +1085,9 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     else if (restrooms?.direction === -1) drawEarlierConcourse(mesh);
     else if (restrooms) restroomLobby(mesh);
 
-    if (!cafe.removed) {
-      const {id, x, z, turn, width, depth, counterX, counterWidth} = cafe;
-      const unit = orientedEquipment(id, x, z, turn);
-      unit.rect(0, floor + .025, 0, width, depth, "#c39569");
-      for (let dz = -3.7; dz < 3.8; dz += .34) unit.rect(0, floor + .029, dz, width - .15, .027, "#ad825c");
-      unit.box(0, floor, -3.85, width, .74, .21, "#d5bb91");
-      unit.box(0, floor + .74, -3.85, width + .05, .08, .28, "#eaddc3");
-      unit.box(counterX, floor, -2.83, counterWidth, .64, .86, "#8c6046");
-      unit.box(counterX, floor + .63, -2.83, counterWidth + .06, .13, .98, "#f3e8cf");
-      for (let i = 0; i < 7; i++) unit.box(counterX - counterWidth / 2 + .6 + i * .51, floor + .76, -2.69,
-        .26, .17, .28, ["#79614b", "#c88454", "#eee2bf"][i % 3]);
-    }
-    for (const {id, x: atX, z: atZ, turn = 0, parent} of cafeTables) {
-      const mesh = orientedEquipment(parent ?? id, atX, atZ, turn);
-      const x = 0, z = 0;
-      mesh.ring(x, floor, z, .17, .14, .6, "#7b6853", 8);
-      mesh.ring(x, floor + .6, z, .58, .58, .09, "#f0e8d5", 12);
-      for (const dz of [-.91, .91]) {
-        mesh.box(x, floor, z + dz, .49, .35, .47, "#8c6f52");
-        mesh.box(x, floor + .27, z + dz * 1.18, .49, .34, .10, "#9f744b");
-      }
+    if (!cafe.removed) drawCafe(orientedEquipment(cafe.id, cafe.x, cafe.z, cafe.turn), cafe);
+    for (const {id, x, z, turn = 0, parent} of cafeTables) {
+      drawCafeTable(orientedEquipment(parent ?? id, x, z, turn));
     }
     for (const {id, variant, x, z, turn = 0} of layout.fixtures) furnish(orientedEquipment(id, x, z, turn), variant);
     for (const shop of shops) drawShop(orientedEquipment(shop.id, shop.x, shop.z, shop.turn ?? 0), shop);
