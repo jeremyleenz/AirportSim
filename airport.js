@@ -96,7 +96,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }));
   const walkingMap = airportLayouts.walkingMap(layout);
   const claimObstacles = airportLayouts.planningItems(layout).filter(item =>
-    ["carousel", "claimSeats", "stall", "shop", "seating", "plant", "cafe"].includes(item.type));
+    ["carousel", "claimSeats", "stall", "shop", "seating", "plant", "cafe", "fixture"].includes(item.type));
   const standing = Array.from({length: claimStandingRows.length * 9}, (_, index) => {
     const row = Math.floor(index / 9);
     const x = claimLeft + seatOffset + 2 + index % 9 * .77 + (row % 2) * .23;
@@ -168,6 +168,21 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   const sharedSeats = sharedBenches.flatMap(({x, z, turn = 0, aisleX = x - 1.95}) => benchSeats(x, z, 0, aisleX, turn));
+  const chairs = layout.fixtures.filter(item => item.variant === "chair");
+  if (chairs.length) {
+    const screened = airportLayouts.walkingMap(layout, {screeningClosed: true});
+    for (const chair of chairs) {
+      const {x,z} = localPoint(chair, 0, chair.approach);
+      const access = [x, floor, z];
+      // A freestanding seat can serve a nearby gate without belonging to its block.
+      const nearby = gates.flatMap((gate, index) => {
+        const door = gatePoint(gate, gateDoor, gateBack + .4);
+        return Math.hypot(door[0]-x, door[2]-z) <= 15 && screened.route(access, door).length ? [index] : [];
+      });
+      sharedSeats.push({id: chair.id, position: [chair.x, floor, chair.z], angle: (chair.turn ?? 0)*Math.PI/2,
+        seated: true, access: [access], nearby});
+    }
+  }
   const cafeSeats = cafeTables.flatMap(({x, z, turn = 0, parent}) => [-1, 1].map(side => {
     const [dx, dz] = rotateOffset(0, .91 * side, turn);
     const seat = {position: [x + dx, floor + .03, z + dz], angle: (side > 0 ? Math.PI : 0) + turn * Math.PI / 2, seated: true};
@@ -563,6 +578,64 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return objects;
   }
 
+  function furnish(mesh, variant) {
+    const box = (x, y, z, w, h, d, color) => mesh.box(x, floor + y, z, w, h, d, color);
+    if (variant === "chair") {
+      box(0, 0, 0, .54, .21, .48, frame);
+      box(0, .2, 0, .77, .14, .67, "#538395");
+      box(0, .3, -.29, .77, .5, .14, "#427082");
+      for (const x of [-.39,.39]) box(x, .27, 0, .08, .2, .56, "#d4b483");
+    } else if (variant === "basin") {
+      box(0, 0, 0, 1.1, .65, .67, teal);
+      box(0, .65, 0, 1.2, .08, .76, white);
+      mesh.ring(0, floor+.74, .02, .25, .24, .02, "#91babe");
+      box(0, .73, -.25, .075, .22, .08, frame);
+      box(0, .92, -.18, .08, .05, .18, frame);
+      box(0, .78, -.36, 1, .84, .06, "#b8d5de");
+    } else if (variant === "dryer") {
+      box(0, 0, -.12, .63, 1.47, .18, frame);
+      box(0, .65, .02, .52, .62, .34, white);
+      box(0, .76, .18, .38, .13, .05, ink);
+      box(0, 1, .18, .15, .04, .06, teal);
+    } else if (variant === "sign" || variant === "wcSign") {
+      box(0, 0, 0, .67, .1, .45, frame);
+      box(0, 0, 0, .12, 1.95, .12, frame);
+      box(0, 1.56, 0, variant === "sign" ? 1.85 : 1.2, .84, .15, ink);
+      if (variant === "sign") {
+        box(0, 1.92, 0, 1.2, .12, .19, paint);
+        for (let i=0;i<5;i++) for (const side of [-1,1]) box(.59-i*.075, 1.92+side*i*.065, 0, .13, .12, .2, paint);
+      } else {
+        for (const x of [-.23,.23]) {
+          box(x, 2.13, 0, .14, .15, .19, white);
+          box(x, 1.9, 0, .2, .19, .19, white);
+          for (const dx of [-.06,.06]) box(x+dx, 1.7, 0, .07, .23, .19, white);
+        }
+        box(.23, 1.84, 0, .32, .12, .19, white);
+      }
+    } else if (variant === "planter") {
+      box(0, 0, 0, 2.14, .45, .78, "#a57050");
+      box(0, .41, 0, 2.2, .07, .84, "#d5b88f");
+      for (let i=0;i<7;i++) {
+        const x = (i-3)*.28;
+        mesh.ring(x, floor+.47, 0, .24, .18, .32, "#54836a", 7);
+        mesh.ring(x, floor+.77, i%2 ? .1 : -.11, .09, .11, .09, i%2 ? "#f3cd59" : "#f28577", 6);
+      }
+    } else if (variant === "sculpture") {
+      box(0, 0, 0, 1.4, .28, 1.4, pale);
+      for (let i = 0; i < 12; i++) {
+        const angle = i * Math.PI / 8;
+        for (const side of [-1, 1]) {
+          const r = .39 * side;
+          mesh.ring(Math.cos(angle)*r, floor+.28+i*.15, Math.sin(angle)*r, .26, .24, .18, side > 0 ? teal : paint, 6);
+        }
+      }
+    } else if (variant === "bin") {
+      mesh.ring(0, floor, 0, .31, .36, .86, teal, 10);
+      mesh.ring(0, floor+.86, 0, .38, .38, .08, white, 10);
+      mesh.ring(0, floor+.94, 0, .26, .26, .01, ink, 10);
+    }
+  }
+
   function terminal() {
     const mesh = new Mesh();
     const objects = [{mesh}];
@@ -645,12 +718,25 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
         mesh.box(x, floor + .27, z + dz * 1.18, .49, .34, .10, "#9f744b");
       }
     }
-    for (const {id, x: atX, z: atZ, turn = 0} of shops) {
+    for (const {id, variant, x, z, turn = 0} of layout.fixtures) furnish(orientedEquipment(id, x, z, turn), variant);
+    for (const {id, x: atX, z: atZ, turn = 0, variant} of shops) {
       const kiosk = orientedEquipment(id, atX, atZ, turn);
       const x = 0, z = 0;
       kiosk.rect(x, floor + .025, z, 3.6, 2.85, "#afbdb1");
       kiosk.box(x, floor, z - .38, 3.3, 1.8, 1.4, "#7f9d97");
-      kiosk.box(x, floor + 1.76, z - .32, 3.48, .17, 1.65, teal);
+      const trim = variant === "books" ? "#614e70" : variant === "gifts" ? "#b5554b" : teal;
+      kiosk.box(x, floor + 1.76, z - .32, 3.48, .17, 1.65, trim);
+      if (variant === "books") {
+        for (let row = 0; row < 2; row++) {
+          for (let i = 0; i < 12; i++) kiosk.box(-1.3 + i*.23, floor+.97+row*.37, .36, .18, .3, .18,
+            [paint, white, "#a14939", teal][(i+row)%4]);
+          kiosk.box(0, floor+1.28+row*.37, .37, 3, .05, .28, trim);
+        }
+      } else if (variant === "gifts") {
+        kiosk.box(0, floor+1.93, -.32, 3.45, .035, .3, paint);
+        kiosk.box(0, floor+1.93, -.32, .35, .04, 1.63, paint);
+        for (const dx of [-.32,.32]) kiosk.box(dx, floor+1.98, -.32, .57, .27, .55, paint);
+      }
       kiosk.box(x, floor + .81, z + .46, 3.15, .14, .61, "#e7d7b7");
       for (const dx of [-1.1, -.55, .65, 1.13]) kiosk.box(x + dx, floor + .95, z + .41, .25, .27, .26, "#d6a46c");
     }
@@ -982,6 +1068,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     mesh.box(sinkX, floor + .63, sinkZ, .825, .1, 1.12, white);
     mesh.ring(sinkX, floor + .733, sinkZ, .23, .23, .016, "#9bb9b5", 10);
     mesh.box(sinkX + .25, floor + .734, sinkZ, .09, .15, .08, "#7b9593");
+    if (roomSize > 3) {
+      for (const x of [-.52,.52]) mesh.box(x, floor+.6, back+.65, .075, .08, 1.12, teal);
+      mesh.box(left+.23, floor, mid, .32, .61, 1.4, pale);
+    }
     mesh.box(0, floor, back + .29, .62, .61, .42, white);
     const bowlZ = back + toiletBowlOffset;
     const bowlHeight = toiletSeatHeight - .024;

@@ -732,3 +732,34 @@ test("flow previews flag a trapped passenger, then measure the walk through a ne
   assert.ok(flow.routes.filter(r => r.type === "gate").every(r => r.path.some(([x,,z]) =>
     repaired.layout.security.banks.some(bank => x === bank.x + repaired.layout.security.portalOffsetX && z === bank.z + .55))));
 });
+
+test("catalogue furniture persists, rotates and supplies usable seats, stalls and shop stops", () => {
+  const base = plan({}, {"wall-west": {x: -60, z: 18}});
+  const types = ["chair", "basin", "dryer", "wideStall", "books", "gifts", "sign", "wcSign", "planter", "sculpture", "bin"];
+  const placements = {...base.placements};
+  for (const [i, type] of types.entries()) {
+    placements["unit-" + type + "-1"] = {x: -57 + 5 * (i % 4), z: 12 + 6 * Math.floor(i / 4), turn: i % 4};
+  }
+  placements["unit-chair-1"] = {x: -39, z: 15, turn: 1};
+  const built = plan({}, placements);
+  assert.equal(placementProblem(built.layout), "");
+  assert.equal(constructionCost(base, built), types.reduce((sum, type) => sum + airportLayouts.equipment[type].price, 0));
+  const restored = plan({}, readPlacements({}, placements));
+  const airport = createAirport(restored.layout);
+  const models = airport.terminalScene();
+  const items = planningItems(restored.layout);
+  for (const type of types) {
+    const id = "unit-" + type + "-1";
+    assert.equal(items.find(i => i.id === id)?.turn, placements[id].turn, type);
+    assert.ok(models.some(m => m.stationId === id && m.mesh.data.length), type);
+  }
+  const flow = createPassengerFlow(airport).create();
+  assert.equal(flow.restrooms.length, base.layout.restroomStalls.length + 1);
+  assert.equal(flow.cafe.length, base.layout.cafeTables.length * 2 + 4);
+  const chair = flow.sharedSeats.find(s => s.id === "unit-chair-1");
+  assert.equal(chair.angle, Math.PI / 2);
+  assert.ok(flow.boarding[0].spots.chairs.includes(chair));
+  assert.equal(airportLayouts.passengerFlow(restored.layout).routes.find(r => r.id === chair.id).blocked, false);
+  const conflict = plan({}, {...placements, "unit-basin-2": {x: -39, z: 15}});
+  assert.match(placementProblem(conflict.layout), /space between/);
+});

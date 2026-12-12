@@ -361,12 +361,23 @@ const airportLayouts = (() => {
     security: {label: "Security lane", price: upgrades.security.price},
     carousel: {label: "Baggage carousel", price: upgrades.carousel.price},
     seating: layoutAdditions["extra-seating-1"], cafe: layoutAdditions["extra-cafe-1"],
-    shop: layoutAdditions["retail-kiosk"], stall: {label: "Restroom stall", price: 12000}
+    shop: layoutAdditions["retail-kiosk"], stall: {label: "Restroom stall", price: 12000},
+    wideStall: {type: "stall", label: "Wide toilet stall", price: 16000, roomSize: 3.2},
+    gifts: {type: "shop", label: "Gift shop", price: 21000},
+    books: {type: "shop", label: "Bookshop", price: 19500},
+    chair: {type: "fixture", label: "Single seat", price: 1250, width: .9, depth: .95, approach: .72},
+    basin: {type: "fixture", label: "Washbasin", price: 1800, width: 1.2, depth: .8, approach: .78},
+    dryer: {type: "fixture", label: "Hand dryer", price: 950, width: .7, depth: .5, approach: .62},
+    sign: {type: "fixture", label: "Direction sign", price: 700, width: 1.85, depth: .52},
+    wcSign: {type: "fixture", label: "Toilet sign", price: 700, width: 1.2, depth: .52},
+    planter: {type: "fixture", label: "Flower box", price: 1200, width: 2.2, depth: .86},
+    sculpture: {type: "fixture", label: "Sculpture", price: 3600, width: 1.5, depth: 1.5},
+    bin: {type: "fixture", label: "Recycling bin", price: 500, width: .8, depth: .8, approach: .64}
   };
-  const builtUnit = /^unit-(checkIn|security|carousel|seating|cafe|shop|stall)-[1-9]\d*$/;
+  const builtUnit = new RegExp("^unit-(" + Object.keys(equipment).join("|") + ")-[1-9][0-9]*$");
   function catalogueUnit(id) {
     const type = builtUnit.exec(id)?.[1];
-    return type && {type, ...equipment[type]};
+    return type && {type, variant: type, ...equipment[type]};
   }
 
   function upgradeSite(type, id) {
@@ -477,10 +488,10 @@ const airportLayouts = (() => {
       return {...stall, aisleX: inLobby ? restrooms.aisleX : aisleX, approachZ: 17.7,
         doorZ: inLobby ? restrooms.doorZ : outside.z, outside, aisleTurnX: aisleX};
     })).filter(available);
-    for (const {id, label, x, z, turn = 0} of extra("stall")) {
+    for (const {id, label, x, z, turn = 0, roomSize = 2.45} of extra("stall")) {
       const outside = localPoint({x, z, turn}, 0, .72);
       const aisleX = turn === 2 ? x - 1.68 : outside.x;
-      restroomStalls.push({id, label, x, frontZ: z, turn, roomSize: 2.45, outside, aisleX, aisleTurnX: aisleX,
+      restroomStalls.push({id, label, x, frontZ: z, turn, roomSize, outside, aisleX, aisleTurnX: aisleX,
         approachZ: 17.7, doorZ: outside.z});
     }
     const runway = airfield.runwayZ + backShift;
@@ -537,7 +548,8 @@ const airportLayouts = (() => {
         x: (restrooms.lobbyRight ?? east) - 3.8, z: restrooms.dividerZ - .72, turn: 2})] : [])].filter(available),
       cafe,
       cafeTables: [...cafe.tables, ...units.filter(item => item.type === "cafe")],
-      shops: units.filter(item => item.type === "shop"),
+      shops: extra("shop"),
+      fixtures: extra("fixture"),
       restrooms,
       restroomUnits,
       restroomStalls,
@@ -749,6 +761,8 @@ const airportLayouts = (() => {
       ...layout.cafeTables.map(({id, x, z, turn = 0, parent}, index) => ({
         ...rotated(item(id, "cafe", `Café table ${index + 1}`, x, z, 1.5, 2.65), turn, 4), hidden: Boolean(parent), parent
       })),
+      ...layout.fixtures.map(({id, label, variant, approach, x, z, width, depth, turn = 0}) =>
+        ({...rotated(item(id, "fixture", label, x, z, width, depth), turn, 4), variant, approach})),
       ...layout.shops.map(({id, x, z, label, turn = 0}) => rotated(item(id, "shop", label, x, z, 3.6, 2.85), turn, 4)),
       ...layout.restroomUnits.map(({id, x, frontZ, direction = 1, roomSize, roomCount, turn = direction === 1 ? 0 : 2, label = "Restroom block"}) =>
         ({...rotated(item(id, "toilets", label, x, frontZ, roomSize * roomCount + .25, roomSize + .45, -(roomSize - .3) / 2), turn, 4), hidden: true})),
@@ -890,6 +904,12 @@ const airportLayouts = (() => {
         block(frame, dx, 13.05, 2.52, .23);
       }
     }
+    for (const fixture of layout.fixtures) {
+      // Leave seat centres open so a passenger can sit down and get up.
+      if (fixture.variant === "chair") block(fixture, 0, -.3, .85, .14);
+      else block(fixture, 0, 0, fixture.width, fixture.depth);
+    }
+    for (const shop of layout.shops) if (["books", "gifts"].includes(shop.variant)) block(shop, 0, -.38, 3.3, 1.55);
     for (const belt of layout.baggageClaim.carousels) block({...belt, x: belt.x + 3.275}, 0, 0, 8.05, 1.9);
     if (!layout.cafe.removed) {
       block(layout.cafe, 0, -3.85, layout.cafe.width, .5);
@@ -927,9 +947,33 @@ const airportLayouts = (() => {
       }
       return true;
     }
-    // Cache the static corner-to-corner edges. Only the two endpoints vary.
+    // A planner inspection visits many destinations from one entrance. Keep
+    // its shortest paths to every corner, then connect just the last leg.
+    function routesFrom(start) {
+      let tree;
+      return end => {
+        if (clearWalk(start, end)) return [end];
+        tree ??= search(start);
+        const {costs, via} = tree;
+        let best = Infinity, last = -1;
+        for (let i = 0; i < corners.length; i++) {
+          const cost = costs[i] + distance(corners[i], end);
+          if (cost < best && clearWalk(corners[i], end)) {
+            best = cost;
+            last = i;
+          }
+        }
+        if (last < 0) return [];
+        const path = [end];
+        for (let i = last; i < corners.length; i = via[i]) path.push(corners[i]);
+        return path.reverse();
+      };
+    }
     function route(start, end) {
       if (clearWalk(start, end)) return [end];
+      return search(start, end);
+    }
+    function search(start, end) {
       const nodes = [...corners, start, end];
       const target = nodes.length - 1;
       const costs = new Array(nodes.length).fill(Infinity);
@@ -941,7 +985,7 @@ const airportLayouts = (() => {
         for (const index of remaining) {
           if (costs[index] < shortest) { from = index; shortest = costs[index]; }
         }
-        if (from < 0) return [];
+        if (from < 0) break;
         if (from === target) break;
         remaining.delete(from);
         const source = nodes[from];
@@ -951,11 +995,12 @@ const airportLayouts = (() => {
           costs[to] = next;
           via[to] = from;
         }
-        if (clearWalk(source, end)) visit(target);
+        if (end && clearWalk(source, end)) visit(target);
         const neighbours = () => corners.flatMap((corner, i) => i !== from && clearWalk(source, corner) ? [i] : []);
         const edges = from < corners.length ? links[from] ??= neighbours() : neighbours();
         for (const to of edges) if (remaining.has(to)) visit(to);
       }
+      if (!end) return {costs, via};
       const path = [];
       for (let i = target; via[i] >= 0; i = via[i]) path.push(nodes[i]);
       return path.reverse();
@@ -988,7 +1033,7 @@ const airportLayouts = (() => {
       }
       return [start, ...route(start, from), between(low)];
     }
-    return {open, route, point, publicEntrances, blockedApproach};
+    return {open, route, routesFrom, point, publicEntrances, blockedApproach};
   }
 
   function securityProblem(layout, onBypass) {
@@ -1049,7 +1094,9 @@ const airportLayouts = (() => {
         access = local(0, 1.2);
         access[0] += 3.275;
       }
-      if (["shop", "seating", "claimSeats", "cafe", "cafeUnit"].includes(type)) access = point(x, z);
+      if (type === "shop") access = local(0, /^unit-(books|gifts)-/.test(id) ? 1.5 : 0);
+      if (type === "fixture" && item.approach) access = local(0, item.approach);
+      if (["seating", "claimSeats", "cafe", "cafeUnit"].includes(type)) access = point(x, z);
       if (access) targets.push({id, type, label, access});
     }
     return targets;
@@ -1063,8 +1110,9 @@ const airportLayouts = (() => {
     const map = walkingMap(layout);
     const entrance = entryPoint(layout, map);
     if (!entrance) return "Leave a way in through the terminal entrance.";
+    const route = map.routesFrom(entrance);
     for (const {label, access, issue} of accessTargets(layout, items, map)) {
-      if (!map.open(access) || !map.route(entrance, access).length)
+      if (!map.open(access) || !route(access).length)
         return issue ?? "Leave an opening so passengers can reach " + label.toLowerCase() + ".";
     }
     return "";
@@ -1076,9 +1124,10 @@ const airportLayouts = (() => {
     const start = entryPoint(layout, map);
     const targets = accessTargets(layout, items, map);
     const distance = path => path.reduce((sum, p, i) => i ? sum + Math.hypot(p[0]-path[i-1][0], p[2]-path[i-1][2]) : 0, 0);
+    const fromEntry = map.routesFrom(start);
     const walk = (graph, from, to) => {
       if (!from || !graph.open(from) || !graph.open(to)) return [];
-      const path = graph.route(from, to);
+      const path = graph === map && from === start ? fromEntry(to) : graph.route(from, to);
       return path.length ? [from, ...path] : [];
     };
     const lanes = layout.security.banks.flatMap(lane => {
@@ -1109,6 +1158,17 @@ const airportLayouts = (() => {
       } else if (blocked) path = map.blockedApproach(start, access);
       return {...target, path, blocked, distance: blocked ? null : distance(path)};
     });
+    // Decorative objects have no required service side. Inspect from any edge
+    // without forcing a player to make every decoration accessible to apply.
+    for (const item of items.filter(item => item.type === "plant" || item.type === "fixture" && !item.approach)) {
+      const {id, label, type, x, z, width, depth} = item;
+      const approaches = [map.point(x, z + depth/2 + .25), map.point(x, z - depth/2 - .25),
+        map.point(x + width/2 + .25, z), map.point(x - width/2 - .25, z)];
+      const paths = approaches.map(p => walk(map, start, p)).filter(path => path.length);
+      const path = paths.sort((a, b) => distance(a) - distance(b))[0] ?? [];
+      routes.push({id, type, label, path, optional: true, access: path.at(-1) ?? approaches[0],
+        blocked: !path.length, distance: path.length ? distance(path) : null});
+    }
     // Estimate pressure by counting distinct core journeys sharing each metre of floor.
     const counts = new Map();
     for (const {path, type, blocked} of routes) {
@@ -1220,7 +1280,7 @@ const airportLayouts = (() => {
     if (!legacyCafe && !cafe.removed) {
       const counter = {...localPoint(cafe, cafe.counterX, -2.83), ...sizeAfterRotation({width: cafe.counterWidth, depth: .98}, cafe.turn)};
       const divider = {...localPoint(cafe, 0, -3.85), ...sizeAfterRotation({width: cafe.width, depth: .28}, cafe.turn)};
-      const conflict = items.find(item => ["partition", "plant", "cafe", "shop", "seating", "claimSeats", "carousel", "stall", "checkIn", "security", "gate"].includes(item.type)
+      const conflict = items.find(item => ["partition", "plant", "fixture", "cafe", "shop", "seating", "claimSeats", "carousel", "stall", "checkIn", "security", "gate"].includes(item.type)
         && (placements.cafe || placed(item)) && (overlaps(item, counter, .1) || overlaps(item, divider, .1)));
       if (conflict?.type === "gate") return conflict.label + " overlaps the café. Move it or choose a smaller lounge.";
       if (conflict) return "Leave the café counter and divider clear of " + conflict.label.toLowerCase() + ".";
@@ -1236,7 +1296,7 @@ const airportLayouts = (() => {
         !["wall", "toilets", "cafeUnit"].includes(item.type) && overlaps(chute, item, .04));
       if (conflict) return "Keep the carousel delivery chute clear of " + conflict.label.toLowerCase() + ".";
     }
-    const furniture = items.filter(({type}) => ["seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(type));
+    const furniture = items.filter(({type}) => ["fixture", "seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(type));
     for (const [index, item] of furniture.entries()) {
       for (const other of furniture.slice(index + 1)) {
         const adjacentStalls = item.blockId && item.blockId === other.blockId;
@@ -1297,6 +1357,11 @@ const airportLayouts = (() => {
     }
     for (const gate of gates) {
       if (sorted.some(item => overlaps(item, gate, .12))) return `Keep ${gate.label}'s boarding lounge clear.`;
+    }
+    for (const fixture of layout.fixtures.filter(item => item.approach)) {
+      const approach = {...localPoint(fixture, 0, fixture.approach), width: .4, depth: .4, offsetX: 0, offsetZ: 0};
+      if ([...furniture, ...sorted, ...dividers].some(item => item.id !== fixture.id && overlaps(approach, item, 0)))
+        return "Keep the front of the " + fixture.label.toLowerCase() + " clear.";
     }
     for (const stall of furniture.filter(({type}) => type === "stall")) {
       const entry = {...stall, ...sizeAfterRotation({width: 1.15, depth: .78, offsetZ: .46}, stall.turn)};

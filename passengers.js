@@ -112,6 +112,10 @@ function createPassengerFlow(airport) {
       entrance: [], entranceSpots: entranceSpots.map(spot => ({...spot})),
       nextEntry: 0, entrancesUsed: 0
     };
+    for (const [gate, queue] of flow.boarding.entries()) {
+      // Share the reservation object so two flights cannot claim the same chair.
+      queue.spots.chairs = flow.sharedSeats.filter(spot => spot.nearby?.includes(gate));
+    }
     flow.guestSeats = flow.boarding.flatMap(queue => queue.spots.seats);
     return flow;
   }
@@ -222,7 +226,7 @@ function createPassengerFlow(airport) {
 
   function reserveLounge(person, queue) {
     const {seats, concourseStanding, standing} = queue.spots;
-    return reserve(person, seats, 7) || reserve(person, concourseStanding, 37) || reserve(person, standing, 37);
+    return reserve(person, seats, 7) || reserve(person, queue.spots.chairs ?? [], 7) || reserve(person, concourseStanding, 37) || reserve(person, standing, 37);
   }
 
   function fillVacantLoungeSeats(flight, queue, now) {

@@ -122,7 +122,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (!flowEnabled) return;
     const flow = source.flow ??= airportLayouts.passengerFlow(source.layout);
     const saved = applied.flow ??= airportLayouts.passengerFlow(applied.layout);
-    const blocked = flow.routes.filter(route => route.blocked);
+    const blocked = flow.routes.filter(route => route.blocked && !route.optional);
     blockedTrip = blocked[0];
     locate.hidden = !blockedTrip;
     locate.textContent = "Find " + blocked.length + " blocked";
@@ -147,6 +147,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     control("old").hidden = !(old && !old.blocked && (delta || trip.blocked));
     if (!control("old").hidden) line(old.path, .18, .071, "#72519c");
     for (const route of flow.routes) {
+      if (route.optional && route !== trip) continue;
       const [x,,z] = route.access;
       const color = route.blocked ? "#e13332" : "#067961";
       if (route === trip || route.blocked) {
@@ -336,8 +337,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const restores = new Map(removedEquipment().map(item => [item.id, item.type]));
     const options = additionOptions().filter(([id]) => {
       const type = restores.get(id) ?? id.replace(/^unit-/, "");
-      const group = Object.hasOwn(capacityUpgrades, type) || type === "claimSeats" ? "terminal"
-        : Object.hasOwn(repeatableAdditions, type) ? "scenery" : "amenities";
+      const group = Object.hasOwn(capacityUpgrades, type) ? "terminal"
+        : ["chair", "seating", "claimSeats", "extra-seating-1", "extra-seating-2"].includes(type) ? "seating"
+        : Object.hasOwn(repeatableAdditions, type) || ["sign", "wcSign", "planter", "sculpture", "bin"].includes(type) ? "scenery" : "amenities";
       return category === group;
     });
     for (const button of categories.querySelectorAll("button")) {
@@ -703,6 +705,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function copyKey(item) {
     if (!item) return;
+    if (item.id.startsWith("unit-")) return item.id.replace(/-\d+$/, "");
     if (Object.hasOwn(equipment, item.type)) return "unit-" + item.type;
     if (Object.hasOwn(repeatableAdditions, item.type)) return item.type;
     if (item.type === "partition" || item.type === "door") return item.type;
@@ -715,10 +718,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     startBuild(copyKey(selected), false, selected);
   }
 
-  function startBuild(key, continuing = false, copy = null) {
+  function startBuild(key, continuing = false, copy = null, turn = 0) {
     abandonTool();
     selectedId = null;
     const build = key === "partition" ? {id: nextNumber("partition-"), key, plan: draft} : prospectiveBuild(key);
+    if (turn) {
+      const pose = {...build.plan.placements[build.id], turn};
+      build.plan = plan(build.plan.upgrades, {...build.plan.placements, [build.id]: pose});
+    }
     if (copy) {
       const {x, z, turn = 0, seating, start, end} = copy;
       const position = start ? {...start, endX: end.x, endZ: end.z}
@@ -747,9 +754,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return;
     }
     const id = pending?.id === "extra-restrooms" ? pending.id + "-stall-1" : selected.id;
-    const repeat = pending && !grab.copyable && Object.hasOwn(repeatableAdditions, pending.key) && pending.key;
+    const repeat = pending && !grab.copyable && (Object.hasOwn(repeatableAdditions, pending.key) || pending.key === "unit-chair");
+    const next = repeat && pending.key, turn = selected.turn;
     commit(candidate, id);
-    if (repeat) startBuild(repeat, true);
+    if (repeat) startBuild(next, true, null, turn);
   }
 
   function startResize(drag = null) {

@@ -61,7 +61,7 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 1. **Terminal building fundamentals (complete).** Copy equipment or dividers with D or the action bar. Touch selection tolerates small movements. Rotation preserves the grab point and dividers snap to the drawing grid.
 2. **Rooms and walls (complete).** Draw a room in one edit, add doors on any interior divider and lay or lift oak, tile and carpet.
 3. **Passenger flow (complete).** Flow marks queue space, route overlap, reachability and blocked approaches. Select a destination to compare the saved and proposed walk.
-4. **Furniture and decoration.** Allow individual seats to be placed independently of gates. Extend the current stall, kiosk and plant tools with more toilet fixtures, shops, signs and decorations. Show which items passengers can reach.
+4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Flow shows reachability. Nearby gates share the available seats.
 5. **Airport grounds.** Once terminal editing works well, move the existing runway, taxiway, tower, road and parking controls into a separate mode. Keep the terminal as the default editing area and preserve outdoor layouts in existing saves.
 
 ## 6. Expand airline contracts and airport capacity

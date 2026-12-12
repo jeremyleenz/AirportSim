@@ -675,3 +675,10 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 @media (max-width: 790px) { #planner-tools button { padding-inline: 6px; } }
 .flow-key #planner-old::before { background: #ad94ec; }
 @media (max-width: 410px) { .flow-key { gap: 6px; font-size: .73rem; } }
+
+#planner-categories { overflow-x: auto; scrollbar-width: thin; }
+#planner-categories button { flex-shrink: 0; }
+@media (max-width: 405px) {
+  #planner-categories { gap: 1px; }
+  #planner-categories button { padding-inline: 5px; font-size: .81rem; }
+}
