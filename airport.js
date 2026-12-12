@@ -524,7 +524,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   // Only these meshes need to change as the gate slides along its wall.
-  function gateConnections() {
+  function gateConnections(editing = false) {
     const mesh = new Mesh();
     const objects = [{mesh, castShadow: false}];
     for (const {x, turn, taxiPath} of gates) {
@@ -556,7 +556,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       }
     }
     exterior("wall-back", 0, terminalBackZ, buildingLeft, buildingRight, 2.6);
-    exterior("wall-west", 1, buildingLeft, terminalBackZ, terminalFrontZ, 2.52);
+    exterior("wall-west", 1, buildingLeft, terminalBackZ, terminalFrontZ, editing ? .72 : 2.52);
     exterior("wall-front", 2, terminalFrontZ, buildingLeft, buildingRight, .72, [[-9, 9], [exitLeft, exitRight]]);
     exterior("wall-east", 3, buildingRight, terminalBackZ, terminalFrontZ, 2.52);
 
@@ -1165,10 +1165,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return moving;
   }
 
-  function terminalScene({includeConnections = true} = {}) {
+  function terminalScene({includeConnections = true, editing = false} = {}) {
     return [
       {mesh: ground(), castShadow: false},
-      ...(includeConnections ? gateConnections() : []),
+      ...(includeConnections ? gateConnections(editing) : []),
       ...groundEquipment(),
       ...landscapeScene(),
       {mesh: runway(), stationId: "runway", stationEquipment: true, castShadow: false},

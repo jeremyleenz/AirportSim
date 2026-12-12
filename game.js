@@ -2573,7 +2573,7 @@
   $("#reset-view").addEventListener("click", fit);
   if (renderer) {
     const pointers = new Map();
-    const dragThreshold = 6;
+    const dragThreshold = point => point.touch && !plannerPanel.hidden ? 10 : 6;
     const touchOffsets = [[8, 0], [-8, 0], [0, 8], [0, -8]];
     let tapOrigin = null;
 
@@ -2638,7 +2638,7 @@
         }
         pan(dx / 2, dy / 2);
       } else {
-        if (tapOrigin && Math.hypot(dx, dy) < dragThreshold) return;
+        if (tapOrigin && Math.hypot(dx, dy) < dragThreshold(tapOrigin)) return;
         // A drag always pans, even over equipment or during placement.
         tapOrigin = null;
         pan(dx, dy, next);
@@ -2651,7 +2651,7 @@
       tapOrigin = null;
       if (!origin) return;
       const point = mapPoint(event);
-      if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold) return;
+      if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold(origin)) return;
       if (!plannerPanel.hidden) {
         terminalPlanner.tap(point, origin.touch);
         return;

@@ -9,6 +9,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const keep = control("keep"), securityWarning = control("security-warning");
   const resizeHandle = control("resize"), expand = control("expand"), shrink = control("shrink");
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
+  const copyButton = control("copy");
   const moveButton = control("move"), rotateButton = control("rotate"), removeButton = control("remove");
   const tray = control("tray"), buildButton = control("build"), categories = control("categories");
   const tip = control("tip"), pin = control("pin"), redo = control("redo");
@@ -51,7 +52,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     panel.querySelector("#planner-opening").textContent = dayLabel;
     panel.hidden = false;
     canvas.tabIndex = 0;
-    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R Delete B W X Escape Control+Z Control+Shift+Z");
+    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D Delete B W X Escape Control+Z Control+Shift+Z");
     paint();
   }
 
@@ -111,7 +112,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   function draw() {
     // Build at most one new scene per frame, even with high-frequency pointer events.
     if (wallTool?.resize && wallPreview) {
-      wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene();
+      wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
     if (draft.bypass) objects.push(draft.bypass);
@@ -180,7 +181,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function modelsFrom(plan, id) {
-    return createAirport(plan.layout).terminalScene().filter(model => model.stationEquipment &&
+    return createAirport(plan.layout).terminalScene({editing: true}).filter(model => model.stationEquipment &&
       (belongsTo(model, id, plan.layout) || (id === "extra-restrooms" && model.stationId?.startsWith(id + "-stall-"))));
   }
 
@@ -281,7 +282,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function wallTop(item) {
-    return floor + (item.id === "wall-front" ? .76 : item.id === "wall-back" ? 2.64 : 2.56);
+    return floor + (["wall-front", "wall-west"].includes(item.id) ? .76 : item.id === "wall-back" ? 2.64 : 2.56);
   }
 
   function positionHandle(item) {
@@ -337,7 +338,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       placedItems = planningItems(draft.layout).filter(item => !item.hidden);
       const pickups = placedItems.flatMap(item => (item.stand ? [item, item.stand] : [item]).map(area =>
         ({mesh: footprint(area), x: item.x, z: item.z, stationId: item.id, pickOnly: true})));
-      airportObjects = [...createAirport(draft.layout).terminalScene(), ...pickups];
+      airportObjects = [...createAirport(draft.layout).terminalScene({editing: true}), ...pickups];
       drawnDraft = draft;
     }
     selected = pending?.item ?? grab?.item ?? placedItems.find(item => item.id === selectedId);
@@ -366,7 +367,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     moveButton.querySelector("use").setAttribute("href", redraw ? "#tool-edit" : "#tool-move");
     moveButton.hidden = inspector.hidden;
     rotateButton.hidden = !selected?.rotations || (inspector.hidden && !grab);
-    // Reserve the same three action slots before and after the first turn.
+    copyButton.hidden = inspector.hidden || !copyKey(selected);
+    // Keep Rotate in its column when Move and Copy give way to placement actions.
+    rotateButton.parentElement.classList.toggle("can-copy", !copyButton.hidden || Boolean(grab?.copyable));
     removeButton.disabled = Boolean(selected && protectedItem(selected));
     removeButton.hidden = inspector.hidden || (removeButton.disabled && !selected.rotations);
     removeButton.title = removeButton.disabled ? selected.label + " must stay in the airport." : "Remove (Delete)";
@@ -463,6 +466,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function candidateAt(position) {
     const base = pending?.plan ?? grab?.plan ?? draft;
+    if (selected.type === "partition") position = {turn: 0, ...position};
     return plan(base.upgrades, movePlacement(base.layout, selected, position));
   }
 
@@ -510,7 +514,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       grab.background = objects.filter(model => !belongsTo(model, item.id, candidate.layout));
       grab.pose = {x, z, turn};
     }
-    sceneObjects = [...grab.background, ...airport.gateConnections()];
+    sceneObjects = [...grab.background, ...airport.gateConnections(true)];
     dropPreview = {x, z, turn, dx: x - grab.pose.x, dz: z - grab.pose.z, candidate, issue,
       price: issue || previewPrice(candidate), outline: footprint(item, color), standOutline: footprint(item.stand, color)};
     keep.disabled = !!issue;
@@ -538,7 +542,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (fixedAxis && selected.axis === "x") pose.dz = 0;
     const outside = (!(fixedAxis && selected.axis === "z") && (targetX < left - margin || targetX > right + margin)) ||
       (!(fixedAxis && selected.axis === "x") && (targetZ < back - margin || targetZ > front + margin));
-    const x = snap(targetX, originX, gridStepX, left, right), z = snap(targetZ, originZ, gridStepZ, back, front);
+    // Drawing and moving a divider must land on the same half-metre grid.
+    const divider = selected.type === "partition";
+    const x = snap(targetX, divider ? 0 : originX, divider ? .5 : gridStepX, left, right);
+    const z = snap(targetZ, divider ? 0 : originZ, gridStepZ, back, front);
     if (feedback.hasAttribute("data-invalid")) {
       setMessage(placementHint());
     }
@@ -559,7 +566,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   function pickAt({x, y}, touch) {
     const hit = renderer.pickStation(x, y);
     if (hit || !touch) return hit;
-    for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8]]) {
+    for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8], [7, 7], [7, -7], [-7, 7], [-7, -7]]) {
       const nearby = renderer.pickStation(x + dx, y + dy);
       if (nearby) return nearby;
     }
@@ -568,7 +575,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function beginMove(id, point) {
     const item = placedItems.find(item => item.id === id);
-    if (!item || (point && item.type === "partition")) return false;
+    if (!item) return false;
     if (item.type === "wall") {
       startResize();
       return true;
@@ -577,22 +584,42 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     abandonTool();
     selectedId = id;
     const models = airportObjects.filter(object => object.stationEquipment && belongsTo(object, id, draft.layout));
-    grab = {original: item, height, anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
+    grab = {original: item, copyable: copyKey(item), height, anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
     paint();
     if (point && item.type !== "gate") updatePointer(point);
     else previewAtOrigin();
     return true;
   }
 
-  function startBuild(key, continuing = false) {
+  function copyKey(item) {
+    if (!item) return;
+    if (Object.hasOwn(equipment, item.type)) return "unit-" + item.type;
+    if (Object.hasOwn(repeatableAdditions, item.type)) return item.type;
+    if (item.type === "partition") return "partition";
+    if (item.type === "gate" && (!draft.upgrades.gate || draft.placements.A03?.removed)) return "gate";
+  }
+
+  function duplicate() {
+    if (copyButton.hidden) return;
+    startBuild(copyKey(selected), false, selected);
+  }
+
+  function startBuild(key, continuing = false, copy = null) {
     abandonTool();
     selectedId = null;
-    const build = prospectiveBuild(key);
+    const build = key === "partition" ? {id: nextNumber("partition-"), key, plan: draft} : prospectiveBuild(key);
+    if (copy) {
+      const {x, z, turn = 0, seating, start, end} = copy;
+      const position = start ? {...start, endX: end.x, endZ: end.z}
+        : {...build.plan.placements[build.id], x, z, turn, seating};
+      build.plan = plan(build.plan.upgrades, {...draft.placements, [build.id]: position});
+    }
     const items = planningItems(build.plan.layout);
     const item = items.find(item => item.id === build.id);
     pending = {...build, item, continuing};
-    grab = {original: item, height: item.ground ? 0 : floor, models: modelsFrom(build.plan, build.id), outlines: {}};
+    grab = {original: item, copyable: !!copy, height: item.ground ? 0 : floor, models: modelsFrom(build.plan, build.id), outlines: {}};
     paint();
+    if (copy && item.type === "gate") previewGate(item);
     canvas.focus({preventScroll: true});
   }
 
@@ -609,7 +636,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return;
     }
     const id = pending?.id === "extra-restrooms" ? pending.id + "-stall-1" : selected.id;
-    const repeat = pending && Object.hasOwn(repeatableAdditions, pending.key) && pending.key;
+    const repeat = pending && !grab.copyable && Object.hasOwn(repeatableAdditions, pending.key) && pending.key;
     commit(candidate, id);
     if (repeat) startBuild(repeat, true);
   }
@@ -863,10 +890,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const base = source.plan ?? draft;
     source.plan = plan(base.upgrades, movePlacement(base.layout, selected, position));
     source.item = planningItems(source.plan.layout).find(item => item.id === id);
-    if (!pending) {
-      const {x, z, offsetX, offsetZ} = source.item;
-      grab.anchor = {x: x + offsetX, z: z + offsetZ};
-    }
+    // The centre stays fixed through a turn, so keep the original grab offset.
     grab.models = modelsFrom(source.plan, id);
     grab.outlines = {};
     dropPreview = null;
@@ -923,6 +947,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (candidate === draft) cancelPlacement();
     else commit(candidate, selected.id);
   });
+  copyButton.addEventListener("click", duplicate);
   rotateButton.addEventListener("click", rotate);
   terminalButton.addEventListener("click", focusTerminal);
   control("select").addEventListener("click", selectMode);
@@ -997,9 +1022,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       }
       return;
     }
-    if (key === "delete" || key === "r" || key === "b" || key === "w" || key === "x") {
+    if (key === "d" || key === "delete" || key === "r" || key === "b" || key === "w" || key === "x") {
       event.preventDefault();
-      if (key === "delete") removeSelected();
+      if (key === "d") duplicate();
+      else if (key === "delete") removeSelected();
       else if (key === "r") rotate();
       else if (key === "b") toggleBuild();
       else if (key === "w") control("draw-wall").click();

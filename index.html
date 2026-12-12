@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=65">
+  <link rel="stylesheet" href="styles.css?v=66">
   <script defer src="renderer.js?v=5"></script>
   <script defer src="layout.js?v=38"></script>
-  <script defer src="airport.js?v=55"></script>
+  <script defer src="airport.js?v=56"></script>
   <script defer src="passengers.js?v=65"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=27"></script>
-  <script defer src="game.js?v=126"></script>
+  <script defer src="terminal-planner.js?v=28"></script>
+  <script defer src="game.js?v=127"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -253,6 +253,7 @@
             <button type="button" id="planner-expand" title="Expand terminal by one step" hidden></button>
             <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
             <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+            <button type="button" id="planner-copy" title="Duplicate (D)" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H3V3H16V5"/></svg>Copy</button>
             <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
             <button type="button" id="planner-clear" title="Clear the interior draft except occupied gates. Undo restores it." hidden>Clear interior</button>
             <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
