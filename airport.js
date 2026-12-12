@@ -344,16 +344,17 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return result;
   }
 
+  const digitStrokes = [[[0, 0], [1, 0]], [[1, 0], [1, 1]], [[1, 1], [1, 2]], [[1, 2], [0, 2]],
+    [[0, 2], [0, 1]], [[0, 1], [0, 0]], [[0, 1], [1, 1]]];
   const digitSegments = {
     "0": [0, 1, 2, 3, 4, 5], "1": [1, 2], "2": [0, 1, 6, 4, 3], "3": [0, 1, 2, 3, 6],
+    "4": [1, 2, 5, 6], "5": [0, 2, 3, 5, 6],
     "6": [0, 2, 3, 4, 5, 6], "7": [0, 1, 2], "8": [0, 1, 2, 3, 4, 5, 6], "9": [0, 1, 2, 3, 5, 6]
   };
   function runwayNumber(mesh, text, x, z, direction) {
-    const strokes = [[[0, 0], [1, 0]], [[1, 0], [1, 1]], [[1, 1], [1, 2]], [[1, 2], [0, 2]],
-      [[0, 2], [0, 1]], [[0, 1], [0, 0]], [[0, 1], [1, 1]]];
     [...text].forEach((digit, i) => {
       for (const s of digitSegments[digit]) {
-        const line = strokes[s].map(([u, v]) => [x + direction * (1 - v) * 1.37, z + direction * (u + i * 1.7 - 1.35) * 1.25]);
+        const line = digitStrokes[s].map(([u, v]) => [x + direction * (1 - v) * 1.37, z + direction * (u + i * 1.7 - 1.35) * 1.25]);
         mesh.line(...line, .29, .041, white);
       }
     });
@@ -437,7 +438,16 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (let x = -48; x < 52; x += 3.7) roadMesh.rect(x, .033, -.2, 1.7, .13, "#dce0cf");
     const parkingMesh = new Mesh().rect(0, .018, 0, parking.width, parking.depth, "#64726d")
       .rect(0, .022, 4.2, 38, .12, "#d9dcbd");
-    for (let x = -17.5; x < 19.5; x += 2.6) parkingMesh.rect(x, .024, 2, .09, 4.4, "#c5c9aa");
+    for (let x = -17.5; x < 19.5; x += 2.6) {
+      parkingMesh.rect(x, .024, 2, .09, 4.4, "#c5c9aa");
+      if (x + 1.3 < 19) parkingMesh.box(x + 1.3, .019, 3.93, 1.3, .086, .14, "#b0b9a7");
+    }
+    for (const x of [-8, 8]) {
+      const direction = Math.sign(x);
+      parkingMesh.path([[x - direction * .6, -2.4], [x + direction * .6, -2.4]], .129, .023, "#d7d8b9")
+        .path([[x + direction * .17, -2.74], [x + direction * .6, -2.4], [x + direction * .17, -2.06]], .114, .023, "#d7d8b9");
+    }
+    for (const x of [-18.65, 18.65]) parkingMesh.box(x, .018, 3.62, .18, .13, 2.19, "#a5b1a0");
     const towerMesh = new Mesh();
     tower(towerMesh, 0, 0);
     const linkLength = taxiwayZ - runwayZ;
@@ -486,24 +496,54 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   function bench(mesh, x, z, color, direction = 1) {
-    mesh.box(x, floor, z, 2.47, .19, .60, "#606a68");
+    const metal = "#485b5e";
+    mesh.box(x, floor + .14, z, 2.39, .08, .30, metal);
+    for (const end of [-1, 1]) {
+      mesh.box(x + end * .91, floor, z, .088, .18, .34, metal);
+      mesh.box(x + end * .91, floor, z, .22, .04, .45, "#818f89");
+    }
     for (let i = -1; i <= 1; i++) {
-      mesh.box(x + i * .86, floor + .19, z, .76, .13, .58, color);
-      mesh.box(x + i * .86, floor + .25, z - direction * .25, .76, .31, .12, color);
+      const seat = x + i * .81;
+      mesh.box(seat, floor + .18, z, .77, .069, .61, metal);
+      mesh.box(seat, floor + .24, z + direction * .025, .735, .083, .55, color);
+      mesh.box(seat, floor + .28, z - direction * .249, .77, .34, .12, metal);
+      mesh.box(seat, floor + .314, z - direction * .182, .711, .286, .071, color);
+    }
+    for (const end of [-1, 1]) {
+      mesh.box(x + end * 1.21, floor + .22, z + direction * .14, .047, .205, .06, metal);
+      mesh.box(x + end * 1.21, floor + .419, z + direction * .009, .053, .05, .424, "#87978e");
     }
   }
 
   function planter(mesh, x, y, z, size = 1) {
-    mesh.ring(x, y, z, .24 * size, .34 * size, .48 * size, "#b4b5a4", 6);
-    mesh.ring(x, y + .45 * size, z, .36 * size, .22 * size, .53 * size, "#5c846a", 7);
-    mesh.ring(x - .13 * size, y + .53 * size, z, .10 * size, .3 * size, .39 * size, "#749773", 7);
+    const part = (dx, dy, dz, lower, upper, height, color, sides) =>
+      mesh.ring(x + dx * size, y + dy * size, z + dz * size, lower * size, upper * size, height * size, color, sides);
+    part(0, 0, 0, .24, .31, .42, "#a5b1a7", 8);
+    part(0, .39, 0, .33, .344, .076, "#ccd2bd", 8);
+    part(0, .465, 0, .284, .284, .008, "#7c6d52", 8);
+    part(0, .46, 0, .062, .041, .34, "#716d47", 6);
+    part(0, .59, 0, .14, .30, .2, "#527a63", 7);
+    part(.075, .77, -.018, .26, .13, .24, "#739779", 7);
+    part(-.164, .62, .105, .13, .199, .22, "#668b6b", 6);
+    part(.172, .54, .095, .105, .165, .205, "#729575", 6);
+    part(-.104, .8, -.132, .132, .061, .261, "#87a683", 6);
   }
 
   function desk(mesh, x, z, tint) {
-    mesh.box(x, floor, z, 1.45, .65, .65, tint);
-    mesh.box(x, floor + .64, z, 1.56, .11, .76, white);
-    mesh.box(x + .31, floor + .75, z - .1, .29, .27, .095, ink);
-    mesh.box(x + .31, floor + .81, z - .047, .21, .13, .011, "#a7d4c9");
+    mesh.box(x, floor, z, 1.37, .074, .59, "#566964");
+    mesh.box(x, floor + .074, z, 1.45, .577, .65, tint);
+    mesh.box(x, floor + .13, z + .325, 1.18, .452, .027, "#426f69");
+    mesh.box(x, floor + .515, z + .34, 1.17, .04, .024, "#a4bfb2");
+    for (const side of [-1, 1]) mesh.box(x + side * .64, floor + .1, z + .328, .035, .49, .026, "#d4ded0");
+    mesh.box(x, floor + .64, z, 1.56, .11, .76, "#ede9d7");
+    mesh.box(x + .31, floor + .75, z - .1, .32, .038, .20, "#566864");
+    mesh.box(x + .31, floor + .782, z - .1, .091, .082, .068, "#687b76");
+    mesh.box(x + .31, floor + .848, z - .1, .36, .205, .086, ink);
+    mesh.box(x + .31, floor + .884, z - .053, .302, .134, .013, "#a2c7be");
+    mesh.box(x + .31, floor + .759, z + .12, .29, .031, .105, "#546863");
+    mesh.box(x - .36, floor + .75, z - .062, .31, .13, .28, "#667a76");
+    mesh.box(x - .36, floor + .816, z + .081, .232, .031, .014, ink);
+    mesh.box(x - .36, floor + .79, z + .105, .139, .018, .055, white);
   }
 
   function bollard(mesh, x, z, y = floor) {
@@ -564,6 +604,16 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
         const height = side === -1 ? .15 : .43;
         mesh.face([[a, ay - .20, az], [b, by - .20, bz], [b, by + height, bz],
           [a, ay + height, az]], glass, [side, 0, 0]);
+        mesh.face([[a + side * .008, ay - .18, az], [b + side * .008, by - .18, bz],
+          [b + side * .008, by - .09, bz], [a + side * .008, ay - .09, az]], frame, [side, 0, 0]);
+        const length = Math.hypot(bx - ax, bz - az);
+        const bays = Math.max(1, Math.round(length / 1.1));
+        for (let bay = 0; bay < bays; bay++) {
+          const t = (bay + .08) / bays, u = t + Math.min(.055 / length, .28);
+          const position = (f, top) => [a + (b - a) * f + side * .011,
+            ay + (by - ay) * f + (top ? height : -.19), az + (bz - az) * f];
+          mesh.face([position(t, false), position(u, false), position(u, true), position(t, true)], "#9fb7ac", [side, 0, 0]);
+        }
       }
     }
     mesh.box(-3.35, .04, 3.3, .39, 1.19, .54, frame);
@@ -593,24 +643,40 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const leftPost = portalX - portalWidth / 2;
     const rightPost = portalX + portalWidth / 2;
     const beltX = x + offsetX;
-    mesh.box(beltX, floor, beltZ, .95, surfaceY - floor - .055, beltLength, "#667e7d");
+    mesh.box(beltX, floor, beltZ, .84, .13, beltLength - .08, "#485e60");
+    mesh.box(beltX, floor + .1, beltZ, .95, surfaceY - floor - .155, beltLength, "#667e7d");
     mesh.box(beltX, surfaceY - .055, beltZ, .76, .055, beltLength, "#3e5356");
     for (let z = exitZ - .15; z <= entryZ + .15; z += .2) {
       mesh.rect(beltX, surfaceY + .003, z, .71, .025, "#627b7c");
     }
     for (const side of [-1, 1]) {
       mesh.box(beltX + side * .49, floor, checkpointZ, .14, 1.15, .98, "#7f9993");
+      mesh.box(beltX + side * .438, surfaceY - .061, beltZ, .064, .073, beltLength, "#abbab1");
+      for (const dz of [-.31, .31]) {
+        mesh.box(beltX + side * .563, floor + .33, checkpointZ + dz, .024, .325, .25, "#526f6c");
+        for (let i = 0; i < 3; i++) {
+          mesh.box(beltX + side * .577, floor + .395 + i * .061, checkpointZ + dz, .014, .025, .164, "#91a8a0");
+        }
+      }
     }
     mesh.box(beltX, surfaceY, checkpointZ, .84, .53, .54, ink);
+    for (const side of [-1, 1]) {
+      for (let flap = -2; flap <= 2; flap++) {
+        mesh.box(beltX + flap * .143, surfaceY + .085, checkpointZ + side * .278, .124, .39, .035, "#536765");
+      }
+    }
     mesh.box(beltX, floor + 1.07, checkpointZ, 1.12, .09, .98, "#7f9993");
     mesh.box(beltX, floor + 1.14, checkpointZ, 1.16, .10, .98, "#dfe9e0");
-    mesh.box(beltX + .53, floor + .82, checkpointZ + .23, .027, .16, .25, ink);
+    mesh.box(beltX + .541, floor + .82, checkpointZ + .23, .051, .177, .274, ink);
+    mesh.box(beltX + .571, floor + .872, checkpointZ + .235, .016, .084, .168, "#7aa89c");
     for (const edge of [leftPost, rightPost]) {
       mesh.box(edge, floor, checkpointZ, .14, 1.62, .34, "#dfe9e0");
       mesh.box(edge, floor, checkpointZ, .17, .19, .37, frame);
     }
     mesh.box(portalX, floor + 1.54, checkpointZ, portalWidth + .19, .20, .38, "#dfe9e0");
-    mesh.box(portalX, floor + 1.60, checkpointZ + .194, portalWidth * .63, .08, .025, teal);
+    mesh.box(portalX, floor + 1.594, checkpointZ + .194, portalWidth * .63, .101, .025, ink);
+    mesh.box(portalX - .071, floor + 1.624, checkpointZ + .209, .118, .037, .014, "#a9c8a3");
+    mesh.box(portalX + .086, floor + 1.624, checkpointZ + .209, .046, .037, .014, "#dcb86f");
     mesh.rect(portalX, floor + .026, checkpointZ, portalWidth, 1.2, "#97b8ac");
   }
 
@@ -702,22 +768,33 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   function furnish(mesh, variant) {
     const box = (x, y, z, w, h, d, color) => mesh.box(x, floor + y, z, w, h, d, color);
     if (variant === "chair") {
-      box(0, 0, 0, .54, .21, .48, frame);
+      for (const x of [-.285, .285]) {
+        box(x, .02, 0, .073, .235, .41, frame);
+        box(x, 0, 0, .168, .042, .54, "#84968c");
+      }
+      box(0, .177, 0, .67, .067, .54, frame);
       box(0, .2, 0, .77, .14, .67, "#538395");
       box(0, .3, -.29, .77, .5, .14, "#427082");
+      box(0, .363, -.209, .68, .38, .045, "#6a98a6");
       for (const x of [-.39,.39]) box(x, .27, 0, .08, .2, .56, "#d4b483");
     } else if (variant === "basin") {
       box(0, 0, 0, 1.1, .65, .67, teal);
       box(0, .65, 0, 1.2, .08, .76, white);
       mesh.ring(0, floor+.74, .02, .25, .24, .02, "#91babe");
+      mesh.ring(0, floor + .759, .02, .174, .174, .006, "#a6c6c4", 12);
+      mesh.ring(0, floor + .764, .021, .045, .045, .009, "#617978", 8);
       box(0, .73, -.25, .075, .22, .08, frame);
       box(0, .92, -.18, .08, .05, .18, frame);
       box(0, .78, -.36, 1, .84, .06, "#b8d5de");
+      box(0, 1.04, -.325, .86, .525, .012, "#c9ddd9");
+      box(0, .177, .336, .92, .38, .024, "#769d93");
+      box(0, .453, .354, .16, .033, .019, "#d1ded3");
     } else if (variant === "dryer") {
       box(0, 0, -.12, .63, 1.47, .18, frame);
       box(0, .65, .02, .52, .62, .34, white);
       box(0, .76, .18, .38, .13, .05, ink);
       box(0, 1, .18, .15, .04, .06, teal);
+      box(0, 1.21, .19, .35, .043, .018, "#c3d4c8");
     } else if (variant === "sign" || variant === "wcSign") {
       box(0, 0, 0, .67, .1, .45, frame);
       box(0, 0, 0, .12, 1.95, .12, frame);
@@ -752,8 +829,11 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       }
     } else if (variant === "bin") {
       mesh.ring(0, floor, 0, .31, .36, .86, teal, 10);
-      mesh.ring(0, floor+.86, 0, .38, .38, .08, white, 10);
-      mesh.ring(0, floor+.94, 0, .26, .26, .01, ink, 10);
+      mesh.ring(0, floor + .04, 0, .324, .324, .078, frame, 10);
+      mesh.ring(0, floor + .83, 0, .371, .367, .112, "#c9d6ca", 10);
+      mesh.box(0, floor + .943, 0, .39, .013, .167, ink);
+      mesh.box(0, floor + .5, .352, .181, .168, .013, "#b8d6bd");
+      mesh.box(0, floor + .536, .361, .101, .03, .014, teal);
     }
   }
 
@@ -1127,14 +1207,21 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
   function tree(mesh, x, z, s) {
     mesh.ring(x, 0, z, .13 * s, .095 * s, .95 * s, "#726e53", 6);
-    mesh.ring(x, .64 * s, z, .53 * s, .82 * s, .48 * s, "#658366", 8);
-    mesh.ring(x, 1.12 * s, z, .82 * s, .57 * s, .62 * s, "#779773", 8);
-    mesh.ring(x, 1.74 * s, z, .57 * s, .14 * s, .77 * s, "#85a47f", 8);
+    mesh.ring(x, .66 * s, z, .45 * s, .76 * s, .49 * s, "#56765c", 8);
+    mesh.ring(x, 1.15 * s, z, .76 * s, .54 * s, .57 * s, "#6e8f6b", 8);
+    mesh.ring(x - .09 * s, 1.54 * s, z - .065 * s, .53 * s, .15 * s, .9 * s, "#86a47d", 8);
+    for (const [dx, dz, height, color] of [[.32, -.08, .58, "#74956e"], [-.24, .25, .47, "#7c9c74"]]) {
+      mesh.ring(x + dx * s, 1.16 * s, z + dz * s, .345 * s, .21 * s, height * s, color, 7);
+      mesh.ring(x + dx * s, (1.16 + height) * s, z + dz * s, .21 * s, .045 * s, .22 * s, color, 7);
+    }
   }
 
   function tower(mesh, x, z) {
     mesh.box(x, .015, z, 6.4, .23, 6.4, "#b7beb0");
     mesh.ring(x, .22, z, 2.48, 2.37, .6, "#c2cec4", 8);
+    mesh.box(x + .98, .225, z + 2.19, .91, .548, .1, "#668680");
+    mesh.box(x + 1.15, .32, z + 2.246, .089, .032, .019, "#d4dfcf");
+    mesh.box(x + .98, .763, z + 2.22, .98, .076, .41, "#879e9a");
     mesh.ring(x, .82, z, 1.58, 1.23, 6.72, "#b1c5bf", 8);
     mesh.box(x - 1.12, 1, z + .34, .10, 6.04, .51, "#759792");
     mesh.ring(x, 7.54, z, 1.42, 2.42, 1.13, "#a4b9b2", 8);
@@ -1142,19 +1229,27 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     mesh.ring(x, 8.88, z, 2.31, 2.5, 1.26, "#577f86", 8);
     for (let n = 0; n < 8; n++) {
       const angle = n * Math.PI / 4;
-      mesh.box(x + 2.18 * Math.cos(angle), 8.91, z + 2.18 * Math.sin(angle), .085, 1.2, .09, "#a0b9b2");
+      const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
+      mesh.face([[x + 2.314 * dx, 8.89, z + 2.314 * dz], [x + 2.505 * dx, 10.124, z + 2.505 * dz],
+        [x + 2.505 * dx - .075 * dz, 10.124, z + 2.505 * dz + .075 * dx],
+        [x + 2.314 * dx - .075 * dz, 8.89, z + 2.314 * dz + .075 * dx]], "#acc1b5", [dx, -.153, dz]);
     }
     mesh.ring(x, 10.14, z, 2.57, 2.46, .27, "#e3e9da", 8);
     mesh.ring(x, 10.41, z, .095, .065, 1.82, "#627578", 6);
     mesh.box(x, 11.79, z, 1.36, .11, .20, "#ca8062", .40);
+    mesh.ring(x, 12.185, z, .095, .075, .113, "#c07565", 8);
   }
 
   function lamp(mesh, x, z, h, dual = false) {
     mesh.box(x, .025, z, .35, .21, .35, "#969e92");
     mesh.box(x, .2, z, .11, h, .11, frame);
+    mesh.box(x, .195, z, .159, .57, .16, "#64827d");
     mesh.box(x, h + .16, z + (dual ? 0 : .36), .09, .12, dual ? 1.44 : .79, frame);
-    mesh.box(x, h + .066, z + .72, .39, .15, .38, "#cbd8cb");
-    if (dual) mesh.box(x, h + .066, z - .72, .39, .15, .38, "#cbd8cb");
+    for (const side of dual ? [-1, 1] : [1]) {
+      mesh.box(x, h + .092, z + side * .72, .39, .147, .38, "#809d99");
+      mesh.box(x, h + .067, z + side * .728, .326, .03, .302, "#e9e6c8");
+      mesh.box(x, h + .233, z + side * .72, .26, .039, .275, "#abc1b4");
+    }
   }
 
   function details() {
@@ -1166,9 +1261,23 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     mesh.box(serviceX, .02, 15, 6, .27, 8.9, "#b2b9ad");
     mesh.box(serviceX, .29, 14.25, 4.9, 2.4, 6.35, "#a2bab4");
     mesh.box(serviceX, 2.68, 14.25, 5.18, .25, 6.6, "#dce4d6");
-    mesh.box(serviceX - 2.46, .32, 14.5, .055, 1.62, 3.63, "#627d80");
+    mesh.box(serviceX, 2.72, 14.25, 5.19, .083, 6.61, "#677d77");
+    for (const z of [12.85, 14.5, 16.15]) {
+      mesh.box(serviceX - 2.46, 1.38, z, .058, .58, 1.28, "#5f7d81");
+      mesh.box(serviceX - 2.494, 1.6, z, .018, .049, 1.22, "#a1b7ab");
+    }
     mesh.box(serviceX, .31, 17.43, 3.6, 1.66, .041, "#718c8d");
     for (let n = 0; n < 5; n++) mesh.box(serviceX, .6 + n * .24, 17.46, 3.55, .055, .035, "#b6c7bc");
+    for (const x of [serviceX - 1.89, serviceX + 1.89]) {
+      mesh.box(x, .31, 17.454, .094, 1.75, .085, "#657d78");
+      mesh.box(x, .36, 17.504, .059, .23, .036, "#d4ab61");
+    }
+    mesh.box(serviceX, 2.035, 17.45, 3.91, .112, .157, "#647d77");
+    mesh.box(serviceX + .19, 2.93, 13.12, 1.44, .295, 1.68, "#95a7a0");
+    for (const z of [12.73, 13.47]) {
+      mesh.ring(serviceX + .19, 3.222, z, .275, .275, .033, "#697f79", 10);
+      mesh.box(serviceX + .19, 3.255, z, .39, .018, .06, "#b7c3b5");
+    }
     return mesh;
   }
 
@@ -1249,9 +1358,14 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     if (truck) mesh.box(0, .56, -.58, .94, .62, 1.1, "#b9c5bb");
     for (const side of [-1, 1]) {
       for (const z of [-.65, .65]) mesh.box(side * .46, .03, z, .18, .37, .36, "#293e42");
+      for (const z of [-.65, .65]) mesh.box(side * .545, .141, z, .023, .131, .131, "#9caeaa");
+      mesh.box(side * .493, .27, 0, .033, .048, length - .24, "#4d6263");
+      mesh.box(side * .446, .723, truck ? .64 : .02, .027, .043, .075, "#d5e1d6");
       mesh.box(side * .32, .46, length / 2, .16, .12, .025, "#ffffd8");
       mesh.box(side * .32, .47, -length / 2, .16, .10, .025, "#bd695e");
     }
+    mesh.box(0, .27, length / 2 - .012, .35, .102, .05, "#687a79");
+    mesh.box(0, .26, -length / 2 + .01, .77, .084, .05, "#768987");
     return mesh;
   }
 
@@ -1416,7 +1530,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const leftJamb = -.57, rightJamb = .57;
     mesh.box((left + leftJamb) / 2, floor, front, leftJamb - left, 1.04, .14, partition);
     mesh.box((right + rightJamb) / 2, floor, front, right - rightJamb, 1.04, .14, partition);
-    for (const edge of [leftJamb, rightJamb]) mesh.box(edge, floor, front, .13, 1.53, .18, door);
+    for (const edge of [leftJamb, rightJamb]) {
+      mesh.box(edge, floor, front, .13, 1.53, .18, door);
+      mesh.box(edge, floor + .196, .093, .057, .98, .025, "#6c9b97");
+    }
     mesh.box(0, floor + 1.48, front, 1.26, .36, .2, door);
     mesh.rect(0, floor + .04, front, 1.1, .45, door);
     mesh.box(0, floor + 1.71, .11, .1, .08, .022, white);
@@ -1425,17 +1542,26 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const sinkX = right - .45, sinkZ = -1.45;
     mesh.box(sinkX, floor, sinkZ, .75, .63, 1.05, "#8caeab");
     mesh.box(sinkX, floor + .63, sinkZ, .825, .1, 1.12, white);
-    mesh.ring(sinkX, floor + .733, sinkZ, .23, .23, .016, "#9bb9b5", 10);
-    mesh.box(sinkX + .25, floor + .734, sinkZ, .09, .15, .08, "#7b9593");
+    mesh.ring(sinkX, floor + .733, sinkZ, .232, .215, .023, "#9bb9b5", 12);
+    mesh.ring(sinkX, floor + .757, sinkZ, .174, .174, .008, "#bbd3cb", 12);
+    mesh.ring(sinkX, floor + .764, sinkZ, .043, .043, .008, "#678381", 8);
+    mesh.box(sinkX + .25, floor + .734, sinkZ, .079, .175, .071, "#7b9593");
+    mesh.box(sinkX + .196, floor + .882, sinkZ, .179, .037, .062, "#a8bcb8");
+    mesh.box(sinkX, floor + .222, sinkZ + .527, .616, .344, .03, "#638c83");
+    mesh.box(sinkX, floor + .47, sinkZ + .546, .139, .039, .023, "#cddbd1");
     if (roomSize > 3) {
       for (const x of [-.52,.52]) mesh.box(x, floor+.6, back+.65, .075, .08, 1.12, teal);
       mesh.box(left+.23, floor, mid, .32, .61, 1.4, pale);
     }
     mesh.box(0, floor, back + .29, .62, .61, .42, white);
+    mesh.box(0, floor + .603, back + .29, .654, .046, .455, "#e8edde");
+    mesh.box(.17, floor + .647, back + .26, .104, .019, .071, "#9eb3ad");
     const bowlZ = back + toiletBowlOffset;
     const bowlHeight = toiletSeatHeight - .024;
     mesh.ring(0, floor, bowlZ, .23, .32, bowlHeight, white, 10);
-    mesh.ring(0, floor + bowlHeight, bowlZ, .225, .225, .024, "#a3bebe", 10);
+    mesh.ring(0, floor + bowlHeight, bowlZ, .301, .294, .024, "#e5e9e1", 12);
+    mesh.ring(0, floor + toiletSeatHeight - .007, bowlZ, .214, .207, .008, "#9eb9b5", 12);
+    mesh.ring(0, floor + toiletSeatHeight, bowlZ, .137, .137, .007, "#bfd4cb", 10);
     return mesh;
   }
 
@@ -1448,6 +1574,19 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const outline = loop.map(([x, , z]) => [x, z]);
     mesh.path(outline, .72, height - .015, "#d3ddd5");
     mesh.path(outline, .58, height - .008, "#46595b");
+    for (const side of [-1, 1]) {
+      mesh.box(centerX, floor + .047, z + side * (radius + .36), right - left, .248, .032, "#859d98");
+      for (let x = left + .32; x < right; x += .69) {
+        mesh.box(x, floor + .080, z + side * (radius + .377), .026, .176, .021, "#65837d");
+      }
+    }
+    for (const [end, direction] of [[left, -1], [right, 1]]) {
+      for (let spoke = 1; spoke < 8; spoke++) {
+        const a = (spoke / 8 - .5) * Math.PI;
+        const point = distance => [end + direction * Math.cos(a) * distance, z + Math.sin(a) * distance];
+        mesh.line(point(radius - .263), point(radius + .263), .023, height - .003, "#637779");
+      }
+    }
     for (let x = left; x <= right; x += .26) {
       for (const edge of [-1, 1]) mesh.rect(x, height - .004, z + edge * radius, .024, .54, "#637779");
     }
@@ -1455,16 +1594,27 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const feedZ = chute[2];
     mesh.box(chute[0] + .35, floor, feedZ, .82, .96, .96, "#7d9b96");
     mesh.box(chute[0] + .35, floor + .96, feedZ, .86, .07, 1, pale);
+    const hatchX = chute[0] - .065;
+    mesh.box(hatchX, height + .42, feedZ, .05, .19, .56, "#506964");
+    for (let strip = -2; strip <= 2; strip++) {
+      mesh.box(hatchX - .026, height + .405, feedZ + strip * .128, .02, .215, .046, "#617e74");
+    }
     mesh.face([[chute[0], chute[1] - .02, feedZ + .31], [chute[0], chute[1] - .02, feedZ - .31],
       [foot[0], foot[1] - .02, feedZ - .31], [foot[0], foot[1] - .02, feedZ + .31]], "#526769");
     mesh.rect((foot[0] + right) / 2, height - .012, feedZ, foot[0] - right, .58, "#526769");
 
-    const digits = [[[-.14, -.12], [0, -.28], [0, .28]],
-      [[-.18, -.28], [.18, -.28], [.18, -.02], [-.18, -.02], [-.18, .28], [.18, .28]]];
     const signZ = z + 1.55;
-    mesh.rect(centerX, floor + .029, signZ, .83, .9, teal);
-    const digit = digits[number - 1];
-    if (digit) mesh.path(digit.map(([x, z]) => [centerX + x, signZ + z]), .062, floor + .03, white);
+    const digits = String(number);
+    const spacing = Math.min(.329, 1.16 / digits.length);
+    mesh.rect(centerX, floor + .029, signZ, Math.max(.83, spacing * digits.length + .24), .9, teal);
+    for (const [index, digit] of [...digits].entries()) {
+      for (const segment of digitSegments[digit]) {
+        const line = digitStrokes[segment].map(([u, v]) => [
+          centerX + (index - (digits.length - 1) / 2 + (u - .5) * .7) * spacing, signZ + (v - 1) * .256
+        ]);
+        mesh.line(...line, .052, floor + .03, white);
+      }
+    }
     return mesh;
   }
 

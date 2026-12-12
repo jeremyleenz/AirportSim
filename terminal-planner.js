@@ -214,13 +214,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     const types = new Set();
     const amenities = Object.entries(layoutAdditions).filter(([id, item]) => {
-      if ((draft.placements[id] && !draft.placements[id].removed) || types.has(item.type)) return false;
+      if (item.type === "cafe" || (draft.placements[id] && !draft.placements[id].removed) || types.has(item.type)) return false;
       types.add(item.type);
       return true;
     });
     const restores = removedEquipment().map(item => [item.id, {label: item.label, price: 0}]);
     if (draft.layout.cafe.removed) amenities.unshift(["cafe", {label: "Café", price: 0}]);
-    const offers = Object.entries(equipment).filter(([type]) => !types.has(type))
+    const offers = Object.entries(equipment).filter(([type]) => type !== "cafe" && !types.has(type))
       .flatMap(([type, offer]) => type === "restaurant" ? [
         ["unit-restaurant", {...offer, label: "Restaurant · Standard"}],
         ["unit-restaurant-compact", {label: "Restaurant · Compact", price: restaurantLayouts.compact.price}],
