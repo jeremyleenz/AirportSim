@@ -663,18 +663,7 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   content: ""; background: var(--finish); width: 12px; height: 14px; border-radius: 3px; border: 1px solid #19343255;
 }
 
-.planner-message:has(#planner-routes:not([hidden])) { pointer-events: auto; width: min(100%,410px); }
-#planner-routes { padding: 3px 6px 6px; border-bottom: var(--stroke); font-size: .87rem; }
-#planner-routes .planner-row { justify-content: center; }
-#planner-routes #planner-locate { background: #743936; font-size: .82rem; }
-.flow-key { display: flex; justify-content: center; gap: 12px; font-size: .79rem; margin-top: 6px; }
-.flow-key span::before { content: ""; display: inline-block; margin-right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #49d9af; }
-.flow-key span:nth-child(2)::before { background: #6099f1; }
-.flow-key span:nth-child(3)::before { background: #ffbd47; }
-.flow-key span:nth-child(4)::before { background: #ff7267; }
 @media (max-width: 790px) { #planner-tools button { padding-inline: 6px; } }
-.flow-key #planner-old::before { background: #ad94ec; }
-@media (max-width: 410px) { .flow-key { gap: 6px; font-size: .73rem; } }
 
 #planner-categories { overflow-x: auto; scrollbar-width: thin; }
 #planner-categories button { flex-shrink: 0; }

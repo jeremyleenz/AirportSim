@@ -40,7 +40,7 @@ Tomorrow’s schedule shows the next day’s base pattern and active routes. Pla
 
 ## 5. Build the terminal editor (complete for MVP)
 
-Players can rearrange a working terminal, inspect proposed passenger routes and adjust airport grounds before the next shift.
+Players can rearrange a working terminal and adjust airport grounds before the next shift.
 
 ### Available in the layout planner
 
@@ -60,8 +60,8 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 
 1. **Terminal building fundamentals (complete).** Copy equipment or dividers with D or the action bar. Touch selection tolerates small movements. Rotation preserves the grab point and dividers snap to the drawing grid.
 2. **Rooms and walls (complete).** Draw a room in one edit, add doors on any interior divider and lay or lift oak, tile and carpet.
-3. **Passenger flow (complete).** Flow marks queue space, route overlap, reachability and blocked approaches. Select a destination to compare the saved and proposed walk.
-4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Flow shows reachability. Nearby gates share the available seats.
+3. **Passenger flow (complete).** Players spot congestion and long walks by watching passengers during shifts. The editor still checks essential access and security separation.
+4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Nearby gates share the available seats.
 5. **Airport grounds (complete).** Terminal is the default. Grounds has its own map selection and Assets catalogue for the runway, taxiway, links, tower, road, car park, trees and lights. Both areas share the draft, budget and undo history. Existing outdoor placements load in place.
 
 ## 6. Expand airline contracts and airport capacity

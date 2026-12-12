@@ -711,26 +711,14 @@ test("a door through the checkpoint still requires screening", () => {
   assert.match(placementProblem(layout), /without screening/);
 });
 
-test("flow previews flag a trapped passenger, then measure the walk through a new door", () => {
+test("enclosed seating needs a reachable doorway before applying", () => {
   const base = plan({}, {"wall-west": {x: -50, z: 18}, "unit-seating-1": {x: -45, z: 18}});
   const room = plan({}, airportLayouts.drawRoom(base.layout, {x: -49, z: 15}, {x: -40, z: 21}).placements);
-  const analysis = airportLayouts.passengerFlow(room.layout);
-  const trip = flow => flow.routes.find(r => r.id === "unit-seating-1");
-  const blocked = trip(analysis);
-  assert.equal(blocked.blocked, true);
-  assert.equal(blocked.distance, null);
-  assert.ok(blocked.path.length);
-  assert.notDeepEqual(blocked.path.at(-1), blocked.access);
-  assert.equal(analysis.queues.length, 4);
-  assert.ok(analysis.hotspots.some(cell => cell.count > 2));
+  assert.equal(placementProblem(room.layout, {draft: true}), "");
+  assert.match(placementProblem(room.layout), /reach shared bench/);
   const door = airportLayouts.nearestDoor(room.layout, {x: -44, z: 21});
   const repaired = plan({}, {...room.placements, "door-1": door});
-  const flow = airportLayouts.passengerFlow(repaired.layout);
-  assert.ok(flow.routes.every(r => !r.blocked));
-  assert.ok(trip(flow).distance > 0);
-  assert.notEqual(trip(flow).distance, trip(airportLayouts.passengerFlow(base.layout)).distance);
-  assert.ok(flow.routes.filter(r => r.type === "gate").every(r => r.path.some(([x,,z]) =>
-    repaired.layout.security.banks.some(bank => x === bank.x + repaired.layout.security.portalOffsetX && z === bank.z + .55))));
+  assert.equal(placementProblem(repaired.layout), "");
 });
 
 test("catalogue furniture persists, rotates and supplies usable seats, stalls and shop stops", () => {
@@ -759,7 +747,7 @@ test("catalogue furniture persists, rotates and supplies usable seats, stalls an
   const chair = flow.sharedSeats.find(s => s.id === "unit-chair-1");
   assert.equal(chair.angle, Math.PI / 2);
   assert.ok(flow.boarding[0].spots.chairs.includes(chair));
-  assert.equal(airportLayouts.passengerFlow(restored.layout).routes.find(r => r.id === chair.id).blocked, false);
+  assert.ok(airport.terminalPaths.walkingMap.route(chair.access[0], chair.position).length);
   const conflict = plan({}, {...placements, "unit-basin-2": {x: -39, z: 15}});
   assert.match(placementProblem(conflict.layout), /space between/);
 });
