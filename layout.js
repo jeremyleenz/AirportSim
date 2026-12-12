@@ -402,7 +402,7 @@ const airportLayouts = (() => {
     const taxiwayZ = Math.min(limit, placements.taxiway?.z ?? airfield.taxiwayZ + shift);
     const runwayZ = placements.runway?.z === undefined ? airfield.runwayZ + shift
       : Math.min(placements.runway.z, limit - (airfield.taxiwayZ - airfield.runwayZ));
-    return {taxiwayZ, runwayZ, shift};
+    return {taxiwayZ, runwayZ, shift, limit};
   }
 
   // Keep the original coordinates as the airfield's construction grid and save format.
@@ -413,26 +413,28 @@ const airportLayouts = (() => {
   }
 
   function airfieldStructures(airfield) {
-    const {turn, runwayZ, taxiwayZ, taxiway, westLinkX, eastLinkX} = airfield;
-    const structure = (id, type, label, x, z, width, depth, axis) => ({
+    const {turn, runwayX, runwayZ, taxiwayX, taxiwayZ, taxiway, westLinkX, eastLinkX} = airfield;
+    const structure = (id, type, label, x, z, width, depth) => ({
       id, type, label, ...airfieldPoint(airfield, x, z), ...sizeAfterRotation({width, depth}, turn),
-      axis: turn % 2 ? (axis === "x" ? "z" : "x") : axis,
-      local: {x, z, axis}, ground: true, turn, rotations: 4,
+      local: {x, z}, ground: true, turn, rotations: 4,
     });
+    const main = structure("taxiway", "taxiway", "Main taxiway", taxiwayX, taxiwayZ, taxiway.width, taxiway.depth);
+    main.offsetX = taxiway.x - main.x;
+    main.offsetZ = taxiway.z - main.z;
+    main.placementFootprint = sizeAfterRotation({width: taxiway.length, depth: taxiway.depth}, turn);
     return [
-      structure("runway", "runway", turn % 2 ? "Runway 18 / 36" : "Runway 09 / 27", 0, runwayZ, 102, 15.5, "z"),
-      structure("taxiway", "taxiway", "Main taxiway", turn % 2 ? 0 : (turn === 2 ? -taxiway.x : taxiway.x),
-        taxiwayZ, turn % 2 ? 99 : taxiway.width, taxiway.depth, "z"),
-      ...[["west", westLinkX], ["east", eastLinkX]].map(([side, x]) => structure("taxi-link-" + side, "taxiLink",
+      structure("runway", "runway", turn % 2 ? "Runway 18 / 36" : "Runway 09 / 27", runwayX, runwayZ, 102, 15.5),
+      main,
+      ...[["west", westLinkX], ["east", eastLinkX]].map(([side, x]) => ({...structure("taxi-link-" + side, "taxiLink",
         turn % 2 ? ((side === "west") === (turn === 1) ? "South runway link" : "North runway link")
           : ((side === "west") === (turn !== 2) ? "West runway link" : "East runway link"),
-        x, (runwayZ + taxiwayZ) / 2, 9, taxiwayZ - runwayZ, "x")),
+        x, (runwayZ + taxiwayZ) / 2, 9, Math.max(0, taxiwayZ - runwayZ)), axis: turn % 2 ? "z" : "x"})),
     ];
   }
 
   function rotateAirfield({placements, airfield, baseline}) {
     const turn = (airfield.turn + 1) % 4;
-    return {...placements, runway: {x: 0, z: placements.runway?.z ?? baseline.runway, turn}};
+    return {...placements, runway: {x: airfield.runwayX, z: placements.runway?.z ?? baseline.runway, turn}};
   }
 
   function airportBounds({footprint, airfield, assets}) {
@@ -471,6 +473,16 @@ const airportLayouts = (() => {
     return [...points, [lane, taxiwayZ]];
   }
 
+  function taxiwayPavement(airfield, taxiwayX, junctions, stripeStart, stripeEnd) {
+    const {taxiwayZ, westLinkX, eastLinkX, runwayX} = airfield;
+    const length = 99;
+    const left = Math.min(taxiwayX - length / 2, westLinkX - 4.5, ...junctions.map(({x, before}) => x - before));
+    const right = Math.max(taxiwayX + length / 2, eastLinkX + 4.5, ...junctions.map(({x, after}) => x + after));
+    return {...airfieldPoint(airfield, (left + right) / 2, taxiwayZ), length, width: right - left, depth: 6.7,
+      stripeLeft: Math.min(taxiwayX + stripeStart, westLinkX + (runwayX - westLinkX) * .17, ...junctions.map(({x}) => x)),
+      stripeRight: Math.max(taxiwayX + stripeEnd, eastLinkX + (runwayX - eastLinkX) * .17, ...junctions.map(({x}) => x))};
+  }
+
   function taxiClearance({taxiPath, turn}) {
     // Reserve the separate perimeter lanes. Rear stands already use the main apron.
     if (!turn) return [];
@@ -479,6 +491,12 @@ const airportLayouts = (() => {
       return {x: (startX + x) / 2, z: (startZ + z) / 2, offsetX: 0, offsetZ: 0,
         width: Math.abs(startX - x) + 2 * aircraftClearance, depth: Math.abs(startZ - z) + 2 * aircraftClearance};
     });
+  }
+
+  function rearTaxiClearance(gates, taxiwayZ) {
+    return gates.filter(gate => !gate.turn).map(({x, z}) => ({
+      x, z: (z + taxiwayZ) / 2, width: 2 * aircraftClearance, depth: Math.abs(z - taxiwayZ), offsetX: 0, offsetZ: 0
+    }));
   }
 
   function gateBlock(entry, terminal, east, taxiway, exterior, footprint) {
@@ -598,7 +616,7 @@ const airportLayouts = (() => {
       const type = id.split("-")[0];
       ornaments.push({id, type, label: repeatableAdditions[type].label, scale: 1, height: 2.9, ...position});
     }
-    const pavement = [...layout.gates.map(aircraftStand), ...layout.gates.flatMap(taxiClearance),
+    const pavement = [...layout.gates.map(aircraftStand), ...layout.gates.flatMap(taxiClearance), ...rearTaxiClearance(layout.gates, airfield.taxiwayZ),
       ...airfieldStructures(airfield), ...(airfield.apronLane ? [airfield.apronLane] : [])];
     return ornaments.filter(item => {
       if (placements[item.id]) return !placements[item.id].removed;
@@ -800,32 +818,42 @@ const airportLayouts = (() => {
     const perimeter = exteriorPerimeter(exterior);
     const gateEntries = layout.gates.filter(available).map(gate => ({seating: "standard", turn: 0, ...located(gate)}));
     const originalTaxiway = airfield.taxiwayZ + backShift;
-    const westLinkX = placements["taxi-link-west"]?.x ?? -45, eastLinkX = placements["taxi-link-east"]?.x ?? 45;
+    const runwayX = placements.runway?.x ?? 0;
+    // Older taxiway saves stored the centre of the paved area, which could stretch to a new gate.
+    const taxiwayX = placements.taxiway?.longitudinal ? placements.taxiway.x : 0;
+    const westLinkX = runwayX + (placements["taxi-link-west"]?.x ?? -45);
+    const eastLinkX = runwayX + (placements["taxi-link-east"]?.x ?? 45);
     const links = {westLinkX, eastLinkX};
     const positions = gateEntries.map(entry => gateBlock(entry, terminalBounds, east, {taxiwayZ: originalTaxiway, ...links}, exterior, footprint));
     const extensions = footprint.slice(1);
-    const {taxiwayZ, runwayZ, shift: wingAirfieldShift} = wingAirfield({taxiwayZ: originalTaxiway, runwayZ: runway}, extensions, positions, placements);
+    const {taxiwayZ, runwayZ, limit, shift: wingAirfieldShift} = wingAirfield(
+      {taxiwayZ: originalTaxiway, runwayZ: runway}, extensions, positions, placements);
     const gates = gateEntries.map(entry => gateBlock(entry, terminalBounds, east, {taxiwayZ, ...links}, exterior, footprint));
     const rearGateXs = gates.filter(gate => !gate.turn).map(gate => gate.x);
-    const taxiwayLeft = Math.min(-49.5, westLinkX - 4.5, ...rearGateXs.map(x => x - 9 - 3.35));
-    const taxiwayRight = Math.max(49.5, eastLinkX + 4.5, ...rearGateXs.map(x => x + 6 + 3.35));
-    const taxiway = {x: (taxiwayLeft + taxiwayRight) / 2, z: taxiwayZ, width: taxiwayRight - taxiwayLeft, depth: 6.7,
-      stripeLeft: Math.min(-37.4, ...rearGateXs), stripeRight: Math.max(37.4, ...rearGateXs)};
     const airfieldTurn = placements.runway?.turn ?? 0;
     const laneEnds = gates.filter(gate => gate.turn).map(gate => gate.taxiPath.at(-1)[0]);
+    const junctions = [...rearGateXs.map(x => ({x, before: 12.35, after: 9.35})),
+      ...laneEnds.map(x => ({x, before: 3.7, after: 3.7}))];
     const bounds = footprintBounds(footprint);
     const westAirfield = airfieldTurn === 1;
-    const apronEndX = westAirfield ? Math.min(taxiwayLeft, bounds.left - 12, ...laneEnds) : Math.max(taxiwayRight, bounds.right + 12, ...laneEnds);
-    const frame = airfieldTurn % 2 ? {x: apronEndX + (westAirfield ? -15 : 15), z: Math.min(0, taxiwayZ + 34),
+    const apronLeft = Math.min(-49.5, ...junctions.map(({x, before}) => x - before));
+    const apronRight = Math.max(49.5, ...junctions.map(({x, after}) => x + after));
+    const apronEndX = westAirfield ? Math.min(apronLeft, bounds.left - 12) : Math.max(apronRight, bounds.right + 12);
+    const frame = airfieldTurn % 2 ? {x: apronEndX + (westAirfield ? -15 : 15), z: Math.min(0, originalTaxiway + wingAirfieldShift + 34),
       turn: airfieldTurn, referenceZ: originalTaxiway} : null;
     const apronJoint = frame && [airfieldPoint({frame}, 0, taxiwayZ).x, taxiwayZ];
-    const laneEndsX = apronJoint && [Math.min(taxiwayLeft, apronJoint[0]), Math.max(taxiwayRight, apronJoint[0])];
+    const apronJoinX = frame && (taxiwayZ - frame.z) * (westAirfield ? -1 : 1);
+    const laneEndsX = apronJoint && [Math.min(apronLeft, apronJoint[0]), Math.max(apronRight, apronJoint[0])];
     const apronLane = laneEndsX && {x: (laneEndsX[0] + laneEndsX[1]) / 2, z: taxiwayZ,
-      width: laneEndsX[1] - laneEndsX[0], depth: taxiway.depth, offsetX: 0, offsetZ: 0};
-    const airfieldGeometry = {...airfield, ...links, backShift, runwayZ, taxiwayZ, taxiway, turn: airfieldTurn,
-      frame, apronJoint, apronLane, standZ: airfield.standZ + backShift,
+      width: laneEndsX[1] - laneEndsX[0], depth: 6.7, offsetX: 0, offsetZ: 0,
+      stripeLeft: Math.min(-37.4, apronJoint[0], ...rearGateXs), stripeRight: Math.max(37.4, apronJoint[0], ...rearGateXs)};
+    const airfieldGeometry = {...airfield, ...links, backShift, runwayX, runwayZ, taxiwayX, taxiwayZ, turn: airfieldTurn,
+      frame, apronJoint, apronJoinX, apronLane, limit, standZ: airfield.standZ + backShift,
       apronLeft: Math.min(airfield.apronLeft, ...rearGateXs.map(x => x - 11.5)),
       apronRight: Math.max(airfield.apronRight, ...rearGateXs.map(x => x + 11.5))};
+    const mainJunctions = frame ? [{x: apronJoinX, before: 3.35, after: 3.35}]
+      : airfieldTurn === 2 ? junctions.map(({x, before, after}) => ({x: -x, before: after, after: before})) : junctions;
+    airfieldGeometry.taxiway = taxiwayPavement(airfieldGeometry, taxiwayX, mainJunctions, frame ? -47 : -37.4, frame ? 47 : 37.4);
     const claimLeft = baggageClaim.leftX ?? terminal.right;
     const claimSeating = baggageClaim.benchRows.flatMap(({z, direction, centers = [claimLeft + 6.45]}, row) =>
       centers.map((x, column) => located({id: `claim-seats-${row + 1}-${column + 1}`, x, z, direction})));
@@ -1227,15 +1255,19 @@ const airportLayouts = (() => {
     }
     if (item.local) {
       const {airfield, wingAirfieldShift} = layout;
-      const eastApproach = airfield.turn ? 34 : Math.max(34, ...layout.gates.filter(gate => !gate.turn).map(({x}) => x + 7));
-      const limits = id === "runway" ? [baseline.runway - 8 + wingAirfieldShift, baseline.runway + 5]
-        : id === "taxiway" ? [-32 + backShift + wingAirfieldShift, -20.8 + backShift]
-        : id === "taxi-link-west" ? [-47, -34]
-        : [eastApproach > 47 ? 34 : eastApproach, 47];
-      const points = limits.map(value => airfieldPoint(airfield, item.local.axis === "x" ? value : item.local.x,
-        item.local.axis === "z" ? value : item.local.z));
-      const [low, high] = points.map(point => point[item.axis]).sort((a, b) => a - b);
-      return item.axis === "x" ? {...xAt(low, high, 2), originX: x} : {...zAt(low, high), originZ: z};
+      if (type === "taxiLink") {
+        const range = id === "taxi-link-west" ? [-47, -34] : [34, 47];
+        const points = range.map(offset => airfieldPoint(airfield, airfield.runwayX + offset, item.local.z));
+        const [low, high] = points.map(point => point[item.axis]).sort((a, b) => a - b);
+        return item.axis === "x" ? {...xAt(low, high, 2), originX: x} : {...zAt(low, high), originZ: z};
+      }
+      const rearLimit = Math.min(-20.8 + backShift, airfield.limit);
+      const back = (id === "runway" ? baseline.runway : starter.airfield.taxiwayZ + backShift) - 42 + wingAirfieldShift;
+      const front = id === "runway" ? Math.min(rearLimit - 17, airfield.limit - 22.8) : rearLimit;
+      const points = [airfieldPoint(airfield, -72, back), airfieldPoint(airfield, 72, front)];
+      const [left, right] = points.map(point => point.x).sort((a, b) => a - b);
+      const [near, far] = points.map(point => point.z).sort((a, b) => a - b);
+      return {left, right, back: near, front: far, originX: x, originZ: z, margin: 2};
     }
     switch (id) {
       case "wall-west": return {...xAt(-72, -10), originX: baseline.left};
@@ -1387,11 +1419,16 @@ const airportLayouts = (() => {
 
   function movePlacement(layout, item, position, {attachmentIds} = {}) {
     if (item.local) {
-      const {turn} = layout.airfield;
+      const {turn, runwayX} = layout.airfield;
       const dx = position.x - item.x, dz = position.z - item.z;
       const [localX, localZ] = turn % 2 ? rotateOffset(dx, dz, 4 - turn) : [turn === 2 ? -dx : dx, dz];
+      const positionX = item.local.x + localX;
+      const positionZ = item.local.z + localZ;
+      const placement = item.type === "taxiLink" ? {x: positionX - runwayX, z: item.local.z}
+        : {x: positionX, z: positionZ};
+      if (item.type === "taxiway") placement.longitudinal = true;
       return {...layout.placements, [item.id]: {...layout.placements[item.id],
-        x: item.local.x + localX, z: item.local.z + localZ}};
+        ...placement}};
     }
     if (item.parts?.length > 1) {
       let placements = layout.placements;
@@ -1769,12 +1806,15 @@ const airportLayouts = (() => {
       return "Keep the access road within reach of the terminal entrance.";
     }
     const airfieldItems = items.filter(item => item.local);
+    const runway = airfieldItems.find(item => item.type === "runway");
     if (airfield.apronLane) airfieldItems.push(airfield.apronLane);
-    if (sidewaysRoad || airfield.apronLane) {
-      const crossing = [road, parking, layout.assets.tower].find(asset =>
-        airfieldItems.some(item => intersectionArea(boundsOf(item, .1), assetBounds(asset)) > 1e-8));
-      if (crossing) return "Move the " + crossing.label.toLowerCase() + " clear of the runway and taxiways.";
+    const airfieldPavement = airfieldItems.map(item => boundsOf(item, .1));
+    if (layout.footprint.some(rect => airfieldPavement.some(pavement => intersectionArea(rect, pavement) > 1e-8))) {
+      return "Keep the runway and taxiways clear of the terminal.";
     }
+    const crossing = [road, parking, layout.assets.tower].find(asset =>
+      airfieldPavement.some(pavement => intersectionArea(pavement, assetBounds(asset)) > 1e-8));
+    if (crossing) return "Move the " + crossing.label.toLowerCase() + " clear of the runway and taxiways.";
     for (const [index, station] of sorted.entries()) {
       const group = layout[station.type];
       const tail = localPoint(station, 0, group.front - (group.deskZ ?? group.checkpointZ) + queueDepth + .6);
@@ -1812,17 +1852,15 @@ const airportLayouts = (() => {
           return "Move the access road farther out to clear the aircraft stand and taxi lane.";
         }
       }
-      const conflict = items.find(item => ["tower", "road", "parking", "runway"].includes(item.type) && overlaps(gate.stand, item, .3));
+      const conflict = items.find(item => ["tower", "road", "parking", "runway", "taxiway", "taxiLink"].includes(item.type) &&
+        overlaps(gate.stand, item, .3));
       if (conflict) return "Move the " + conflict.label.toLowerCase() + " clear of the aircraft stand.";
     }
-    const taxiLanes = layout.gates.flatMap(taxiClearance);
-    if (wingLayout) {
-      const airside = [...taxiLanes, ...gates.filter(gate => !gate.turn).map(gate =>
-        ({x: gate.x, z: (gate.z + layout.airfield.taxiwayZ) / 2, width: 22, depth: gate.z - layout.airfield.taxiwayZ}))];
-      if (extensions.some(rect => airside.some(lane => intersectionArea(rect, boundsOf(lane)) > 1e-8))) {
-        return "Keep the wing clear of aircraft taxi routes.";
-      }
+    const taxiLanes = [...layout.gates.flatMap(taxiClearance), ...rearTaxiClearance(layout.gates, airfield.taxiwayZ)];
+    if (extensions.some(rect => taxiLanes.some(lane => intersectionArea(rect, boundsOf(lane)) > 1e-8))) {
+      return "Keep the wing clear of aircraft taxi routes.";
     }
+    if (taxiLanes.some(lane => overlaps(lane, runway, 0))) return "Keep the runway clear of the gate taxi routes.";
     const obstacle = items.find(item => ["tower", "tree", "light", "parking", "road"].includes(item.type) &&
       taxiLanes.some(lane => overlaps(lane, item, 0)));
     if (obstacle) return "Move the " + obstacle.label.toLowerCase() + " clear of the gate taxi lane.";
@@ -1986,6 +2024,7 @@ const airportLayouts = (() => {
       if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
       if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
       placements[id] = {x: position.x, z: position.z};
+      if (id === "taxiway" && position.longitudinal === true) placements[id].longitudinal = true;
       if (id === "A03" && position.standalone === true) placements[id].standalone = true;
       if (position.removed === true && !["runway", "taxiway", "taxi-link-west", "taxi-link-east", "road", "tower", "parking"].includes(id) &&
           (!id.startsWith("wall-") || dividerId.test(id))) {
@@ -2277,10 +2316,14 @@ const airportLayouts = (() => {
       // The floor price covers following the wall. Only charge separately for an independent move.
       const edge = id === "road" ? "front" : ["runway", "taxiway"].includes(id) ? "back" : null;
       const shift = edge ? draft.layout.terminal[edge] - applied.layout.terminal[edge] : 0;
-      const moved = previous && draft.placements[id] && draft.placements[id].endX === undefined && !draft.placements[id].removed &&
-        ((["runway", "road"].includes(id) && (draft.placements[id].turn ?? 0) !== (previous.turn ?? 0)) ||
-          (id !== "taxi-link-west" && id !== "taxi-link-east" && Math.abs(draft.placements[id].z - (previous.local ?? previous).z - shift) > 1e-8) ||
-          (["road", "taxi-link-west", "taxi-link-east"].includes(id) && Math.abs(draft.placements[id].x - (previous.local ?? previous).x) > 1e-8));
+      const position = draft.placements[id];
+      const link = previous?.type === "taxiLink";
+      const previousX = (previous?.local ?? previous)?.x - (link ? applied.layout.airfield.runwayX : 0);
+      const xCanMove = link || id === "road" || id === "runway" || (id === "taxiway" && position?.longitudinal);
+      const moved = previous && position && position.endX === undefined && !position.removed &&
+        ((["runway", "road"].includes(id) && (position.turn ?? 0) !== (previous.turn ?? 0)) ||
+          (!link && Math.abs(position.z - (previous.local ?? previous).z - shift) > 1e-8) ||
+          (xCanMove && Math.abs(position.x - previousX) > 1e-8));
       return cost + (moved ? rates[id] ?? 2500 : 0);
     }, 0);
     const doors = draft.layout.doors.filter(door => !applied.layout.doors.some(old => old.id === door.id)).length * 900;

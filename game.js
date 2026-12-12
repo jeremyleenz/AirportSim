@@ -459,7 +459,7 @@
   function buildMapSigns() {
     if (!renderer) return [];
     const {airsideExit, restroomLabel, sharedSeats, security, checkIn, entranceZ} = airport.terminalPaths;
-    const runwayLabel = airport.airfieldPose(-22, airport.runwayZ - 9.4, 0);
+    const runwayLabel = airport.airfieldPose(airport.runwayX - 22, airport.runwayZ - 9.4, 0);
     return [
       createLabel("ENTRANCE", -2.2, 1.1, entranceZ + 3.15, "entrance"),
       createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
@@ -1462,26 +1462,27 @@
 
   function outboundRoute(gate) {
     const {x, z, angle, taxiPath} = gate;
-    const {runwayZ, taxiwayZ, westLinkX, airfieldTurn, airfieldPose} = airport;
+    const {runwayX, runwayZ, taxiwayZ, westLinkX, airfieldTurn, airfieldPose, movedAlong} = airport;
+    const rerouted = airfieldTurn || movedAlong;
     const halfTurn = Math.PI / 2;
     const takeoff = (x, z, angle) => {
       const pose = airfieldPose(x, z, angle);
       return [pose.x, pose.z, pose.angle];
     };
     const runwayLink = takeoff(westLinkX, runwayZ + 3.8, Math.PI);
-    const apron = taxiPath.length || airfieldTurn
-      ? perimeterRoute([...(airfieldTurn ? apronPath(gate) : taxiPath), takeoff(westLinkX, taxiwayZ, 0).slice(0, 2),
+    const apron = taxiPath.length || rerouted
+      ? perimeterRoute([...(rerouted ? apronPath(gate) : taxiPath), takeoff(westLinkX, taxiwayZ, 0).slice(0, 2),
         runwayLink.slice(0, 2)], angle, runwayLink[2], true)
       : [[x, z, 0], [x, z - 10.25, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
         [westLinkX + 5.3, taxiwayZ, -halfTurn], [westLinkX, taxiwayZ - 2.3, -2.3], [westLinkX, runwayZ + 3.8, Math.PI]];
     const path = timedTaxiPath([...apron, takeoff(westLinkX + 4.6, runwayZ, halfTurn)]);
-    const pushbackEnd = path[taxiPath.length || airfieldTurn ? 1 : 2][0];
+    const pushbackEnd = path[taxiPath.length || rerouted ? 1 : 2][0];
     const runwayEntry = path.at(-1)[0];
     const liftoff = runwayEntry + 6.72;
     const duration = liftoff + 2.4;
     path.push(
-      [runwayEntry + 2.76, ...takeoff(-17.4, runwayZ, halfTurn)], [runwayEntry + 4.8, ...takeoff(12, runwayZ, halfTurn)],
-      [liftoff, ...takeoff(42, runwayZ, halfTurn)], [duration, ...takeoff(86, runwayZ, halfTurn), 16, .23]
+      [runwayEntry + 2.76, ...takeoff(runwayX - 17.4, runwayZ, halfTurn)], [runwayEntry + 4.8, ...takeoff(runwayX + 12, runwayZ, halfTurn)],
+      [liftoff, ...takeoff(runwayX + 42, runwayZ, halfTurn)], [duration, ...takeoff(runwayX + 86, runwayZ, halfTurn), 16, .23]
     );
     return {duration, path, pushbackEnd, runwayEntry, liftoff};
   }
@@ -1491,8 +1492,9 @@
     const {x, z, angle, taxiPath} = gate;
     const {taxiwayZ} = airport;
     const start = [holdingPosition.x, holdingPosition.z];
-    const path = timedTaxiPath(taxiPath.length || airport.airfieldTurn
-      ? perimeterRoute([start, ...(airport.airfieldTurn ? apronPath(gate) : taxiPath).slice().reverse()], holdingPosition.angle, angle)
+    const rerouted = airport.airfieldTurn || airport.movedAlong;
+    const path = timedTaxiPath(taxiPath.length || rerouted
+      ? perimeterRoute([start, ...(rerouted ? apronPath(gate) : taxiPath).slice().reverse()], holdingPosition.angle, angle)
       : [[...start, holdingPosition.angle], [x + 6, taxiwayZ, holdingPosition.angle],
         [x + 1.8, taxiwayZ + 2, -.77], [x, z - 12.25, 0], [x, z, 0]]);
     return {duration: path.at(-1)[0], path};

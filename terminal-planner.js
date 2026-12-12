@@ -126,10 +126,17 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
-    if (grab && dropPreview?.candidate && !dropPreview.issue && (["road", "parking"].includes(selected.type) ||
-        selected.local && !grab.airfieldPreview)) {
-      dropPreview.objects ??= createAirport(dropPreview.candidate.layout).terminalScene({editing: true})
-        .filter(model => model.stationId !== selected.id);
+    const airfieldPlacement = grab && !grab.airfieldPreview && selected.local && dropPreview?.candidate && !dropPreview.issue;
+    if (grab && dropPreview?.candidate && !dropPreview.issue && (airfieldPlacement || ["road", "parking"].includes(selected.type))) {
+      const {layout} = dropPreview.candidate;
+      if (!dropPreview.objects) {
+        dropPreview.objects = createAirport(layout).terminalScene({editing: true});
+        if (airfieldPlacement) {
+          const item = planningItems(layout).find(item => item.id === selected.id);
+          dropPreview.guide = {mesh: footprint({...item, ...item.placementFootprint}, "#ffb74a"),
+            x: item.x, z: item.z, castShadow: false, guide: true};
+        } else dropPreview.objects = dropPreview.objects.filter(model => model.stationId !== selected.id);
+      }
     }
     const objects = [...(wallPreview?.objects ?? grab?.airfieldPreview ?? dropPreview?.objects ?? sceneObjects)];
     if (capacityGoal && !grab) {
@@ -142,7 +149,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       }
     }
     if (draft.bypass) objects.push(draft.bypass);
-    if (grab && dropPreview) {
+    if (airfieldPlacement) objects.push(dropPreview.guide);
+    else if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
       if (!dropPreview.outside) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
       if (dropPreview.standOutline) objects.push({mesh: dropPreview.standOutline, x, z, castShadow: false, guide: true});
@@ -680,7 +688,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const issue = outside ? selected.ground ? "Place within the airport grounds." : "Keep the whole item inside the terminal."
         : draftProblem(candidate.layout);
       const key = issue ? "blocked" : "available";
-      outlines[key] ??= footprint(selected, issue ? "#d0604d" : "#ffb74a");
+      outlines[key] ??= footprint({...selected, ...selected.placementFootprint}, issue ? "#d0604d" : "#ffb74a");
       dropPreview = {x, z, outside, issue, candidate, price: issue || previewPrice(candidate), outline: outlines[key]};
     }
     Object.assign(dropPreview, pose);
@@ -720,8 +728,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     ]) : undefined;
     const models = airportObjects.filter(object => object.stationEquipment &&
       (belongsTo(object, id, layout) || attached?.has(object.stationId)));
+    const {offsetX, offsetZ} = item.placementFootprint ?? item;
     grab = {original: item, copyable: copyKey(item), height, attached,
-      anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
+      anchor: point ? projectPoint(point, height) : {x: item.x + offsetX, z: item.z + offsetZ}, models, outlines: {}};
     paint();
     if (point && item.type !== "gate") updatePointer(point);
     else previewAtOrigin();

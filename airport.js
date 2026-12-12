@@ -3,7 +3,8 @@
 function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {Mesh} = world;
   const {airfield} = layout;
-  const {runwayZ, taxiwayZ, westLinkX, eastLinkX, apronLeft, apronRight, backShift, taxiway, turn: airfieldTurn, apronJoint} = airfield;
+  const {runwayX, runwayZ, taxiwayX, taxiwayZ, westLinkX, eastLinkX,
+    apronLeft, apronRight, backShift, taxiway, turn: airfieldTurn, apronJoint} = airfield;
 
   const colors = {
     grass: "#8fa486", asphalt: "#545f60", apron: "#9ca7a3", concrete: "#deded0",
@@ -31,7 +32,11 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   function airfieldPose(x, z, angle) {
     return {...airfieldPoint(airfield, x, z), angle: airfieldTurn === 2 ? -angle : angle + airfieldTurn * Math.PI / 2};
   }
-  const holdingPosition = airfieldPose(eastLinkX - 1, taxiwayZ, -Math.PI / 2);
+  const movedAlong = Boolean(runwayX || taxiwayX);
+  const apronCenterX = airportLayouts.footprintBounds(layout.footprint);
+  const apronX = airfield.apronJoinX ?? (apronCenterX.left + apronCenterX.right) / 2 * (airfieldTurn === 2 ? -1 : 1);
+  const holdingHeading = movedAlong && eastLinkX - 1 < apronX ? Math.PI / 2 : -Math.PI / 2;
+  const holdingPosition = airfieldPose(eastLinkX - 1, taxiwayZ, holdingHeading);
   const gates = layout.gates.map(gate => ({...gate, name: gate.id, angle: gate.turn * Math.PI / 2}));
   function rotateModel(x, z, turn, targetZ = z) {
     const [dx, dz] = rotateOffset(x, z, turn);
@@ -343,7 +348,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
     runwayNumber(mesh, runwayDirections[0], -38.5, 0, 1);
     runwayNumber(mesh, runwayDirections[1], 38.5, 0, -1);
-    return {mesh, ...airfieldPoint(airfield, 0, runwayZ),
+    return {mesh, ...airfieldPoint(airfield, runwayX, runwayZ),
       angle: (airfieldTurn % 2 ? airfieldTurn : 0) * Math.PI / 2,
       stationId: "runway", stationEquipment: true, castShadow: false};
   }
@@ -413,7 +418,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const linkLength = taxiwayZ - runwayZ;
     const links = [["west", westLinkX], ["east", eastLinkX]].map(([side, x]) => {
       const center = airfieldPoint(airfield, x, (runwayZ + taxiwayZ) / 2);
-      const marking = curve([[x, runwayZ + 2.5], [x, taxiwayZ + 1.2], [x * .83, taxiwayZ]]).map(([x, z]) => {
+      const bend = (x - runwayX) * .17;
+      const marking = curve([[x, runwayZ + 2.5], [x, taxiwayZ + 1.2], [x - bend, taxiwayZ]]).map(([x, z]) => {
         const point = airfieldPoint(airfield, x, z);
         return [point.x, point.z];
       });
@@ -612,29 +618,26 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   function gateConnections(editing = false) {
     const mesh = new Mesh();
     rearApron(mesh);
-    const {z: taxiwayZ, depth, stripeLeft, stripeRight} = taxiway;
-    const lane = airfield.apronLane ?? taxiway;
-    const stripeStart = apronJoint ? Math.min(stripeLeft, apronJoint[0]) : stripeLeft;
-    const stripeEnd = apronJoint ? Math.max(stripeRight, apronJoint[0]) : stripeRight;
-    const taxiwayMesh = new Mesh().rect(lane.x, .013, taxiwayZ, lane.width, depth, asphalt)
-      .rect((stripeStart + stripeEnd) / 2, .018, taxiwayZ, stripeEnd - stripeStart, .15, paint);
-    let mainTaxiway = taxiwayMesh;
-    if (apronJoint) {
-      // Connect the existing apron to the perpendicular taxiway outside the stands.
-      const center = airfieldPoint(airfield, 0, taxiwayZ);
-      mainTaxiway = new Mesh().rect(center.x, .013, center.z, depth, 99, asphalt)
-        .rect(center.x, .019, center.z, .15, 94, paint);
-    }
+    const {x: laneX, z: laneZ, width, depth, stripeLeft, stripeRight} = taxiway;
+    const a = airfieldPoint(airfield, stripeLeft, taxiwayZ), b = airfieldPoint(airfield, stripeRight, taxiwayZ);
+    const mainTaxiway = new Mesh().rect(laneX, .013, laneZ, apronJoint ? depth : width, apronJoint ? width : depth, asphalt)
+      .line([a.x, a.z], [b.x, b.z], .15, .018, paint);
     const objects = [{mesh, castShadow: false},
       {mesh: mainTaxiway, stationId: "taxiway", stationEquipment: true, castShadow: false}];
-    if (apronJoint) objects.push({mesh: taxiwayMesh, castShadow: false});
+    if (apronJoint) {
+      // Connect the existing apron to the perpendicular taxiway outside the stands.
+      const lane = airfield.apronLane;
+      mesh.rect(lane.x, .013, lane.z, lane.width, lane.depth, asphalt)
+        .line([lane.stripeLeft, lane.z], [lane.stripeRight, lane.z], .15, .018, paint);
+    }
     for (const {x, z, turn, taxiPath} of gates) {
       if (!turn) {
         const apronEnd = z - 11.25;
         if (layout.wings.length) {
           mesh.rect(x, .019, (taxiwayZ + z + 11.75) / 2, 22, z + 11.75 - taxiwayZ, apron);
         }
-        const approachX = x + (x < westLinkX ? 9 : -9);
+        const approach = apronJoint?.[0] ?? airfieldPoint(airfield, westLinkX, taxiwayZ).x;
+        const approachX = x + (x < approach ? 9 : -9);
         mesh.path(curve([[approachX, taxiwayZ], [x, taxiwayZ], [x, apronEnd]]), .16, .03, paint);
         continue;
       }
@@ -1450,9 +1453,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       claimedLuggage: baggageColors.map(claimedSuitcase), baggageLoader: baggageLoader(), baggageTrain: baggageTrain()};
   }
 
-  return {gates, aircraft, scene, terminalScene, gateConnections, passengerActors, carryOnPosition, terminalPaths, floor, runwayZ, taxiwayZ, westLinkX, eastLinkX,
-    airfieldTurn, apronJoint, airfieldPose, runwayName, holdingPosition,
-    mapBounds: airfieldTurn % 2 || road.turn % 2 ? airportLayouts.airportBounds(layout) : null,
+  return {gates, aircraft, scene, terminalScene, gateConnections, passengerActors, carryOnPosition, terminalPaths, floor, runwayX, runwayZ, taxiwayZ, westLinkX, eastLinkX,
+    airfieldTurn, apronJoint, airfieldPose, runwayName, holdingPosition, movedAlong,
+    mapBounds: airfieldTurn % 2 || road.turn % 2 || movedAlong || layout.placements.runway || layout.placements.taxiway
+      ? airportLayouts.airportBounds(layout) : null,
     luggageFromDesk, luggageToAircraft,
     baggageClaim, baggageColors};
 }

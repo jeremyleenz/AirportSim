@@ -403,8 +403,8 @@ test("rear gates outside the runway links get a paved connection to the main tax
     const paved = createAirport(layout).gateConnections().find(object => object.stationId === "taxiway").mesh.data;
     const xs = paved.filter((_, index) => index % 9 === 0);
     const item = planningItems(layout).find(item => item.id === "taxiway");
-    assert.equal(Math.min(...xs), item.x - item.width / 2);
-    assert.equal(Math.max(...xs), item.x + item.width / 2);
+    assert.equal(Math.min(...xs), item.x + item.offsetX - item.width / 2);
+    assert.equal(Math.max(...xs), item.x + item.offsetX + item.width / 2);
     assert.ok(Math.min(...xs) < Math.min(gate.x, westLinkX));
     assert.ok(Math.max(...xs) > Math.max(gate.x, eastLinkX));
   }
@@ -887,6 +887,46 @@ test("airfield quarter turns preserve paved runway links and the connection to t
       assert.equal(placementProblem(moved.layout), "");
     }
   }
+});
+
+test("runway and taxiway moves in both axes keep all links and apron joins paved", () => {
+  const starter = plan({}, {"taxi-link-west": {x: -41.4, z: -34.6}});
+  const worldMove = (layout, id, x, z) => move({}, layout.placements, id, airportLayouts.airfieldPoint(layout.airfield, x, z));
+  for (const turn of [0, 1, 2, 3]) {
+    const base = plan({}, {...starter.placements, runway: {x: 0, z: -46, turn}});
+    const relocatedRunway = plan({}, worldMove(base.layout, "runway", 60, -70));
+    const placements = worldMove(relocatedRunway.layout, "taxiway", -42, -37);
+    const restored = plan({}, readPlacements({}, placements));
+    assert.equal(placementProblem(restored.layout), "");
+    const {airfield, gates} = restored.layout;
+    assert.deepEqual([airfield.runwayX, airfield.runwayZ, airfield.taxiwayX, airfield.taxiwayZ], [60, -70, -42, -37]);
+    assert.ok(Math.abs(airfield.westLinkX - 18.6) < 1e-8);
+    assert.equal(airfield.eastLinkX, 105);
+    assert.equal(restored.placements["taxi-link-west"].x, -41.4);
+    assert.equal(constructionCost(base, relocatedRunway), 18000);
+    assert.equal(constructionCost(relocatedRunway, restored), 9000);
+
+    const airport = createAirport(restored.layout);
+    const paved = airport.gateConnections().find(object => object.stationId === "taxiway").mesh.data;
+    const longitudinalAxis = turn % 2 ? "z" : "x";
+    const along = paved.filter((_, index) => index % 9 === (longitudinalAxis === "z" ? 2 : 0));
+    const left = Math.min(...along), right = Math.max(...along);
+    const joins = [airport.holdingPosition, ...[airfield.westLinkX, airfield.eastLinkX].map(x =>
+      airportLayouts.airfieldPoint(airfield, x, airfield.taxiwayZ))];
+    if (turn % 2) joins.push({x: airfield.apronJoint[0], z: airfield.apronJoint[1]});
+    else joins.push(...gates);
+    for (const join of joins) assert.ok(join[longitudinalAxis] > left && join[longitudinalAxis] < right);
+
+    const tooClose = plan({}, worldMove(restored.layout, "runway", 60, -49));
+    assert.match(placementProblem(tooClose.layout), /room for the links/);
+  }
+});
+
+test("legacy taxiway footprint centres do not become longitudinal moves", () => {
+  const saved = {taxiway: {x: -11.5, z: -25.2}};
+  const layout = plan({}, readPlacements({}, saved)).layout;
+  assert.equal(layout.airfield.taxiwayX, 0);
+  assert.equal(layout.airfield.taxiwayZ, saved.taxiway.z);
 });
 
 test("a quarter-turned access road saves its orientation and sends traffic along the new axis", () => {
