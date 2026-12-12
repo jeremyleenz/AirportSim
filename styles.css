@@ -309,6 +309,9 @@ button.flight-alert:hover { background: #584933; }
 .report-metrics dt { color: var(--muted); font-size: .79rem; }
 .report-metrics dd { margin: 0; color: var(--mint); font: 700 clamp(.86rem, 3.6vw, 1.22rem) var(--mono); }
 #report-profit[data-loss] { color: #ffb1a9; }
+#report-capacity { padding: 11px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+#report-capacity-title { margin: 0 0 8px; font-size: .9rem; }
+#report-capacity-note { margin: 0 0 8px; }
 #report-delays { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #report-overnight-arrivals { margin-bottom: 6px; }
 #report-overnight { margin-bottom: 12px; }
@@ -354,12 +357,7 @@ button.flight-alert:hover { background: #584933; }
 [data-offer-status="available"] .offer-badge-icon::before { content: "+"; }
 [data-offer-status="confirmed"] .offer-badge { color: #102b23; background: var(--mint); border-color: var(--mint); }
 [data-offer-status="confirmed"] .offer-badge-icon::before { content: "✓"; }
-[data-offer-status="unaffordable"] .offer-badge, [data-offer-status="locked"] .offer-badge { gap: 0; color: var(--muted); background: var(--panel); border-color: #4a6066; }
-#upgrade-placement { display: grid; gap: 10px; }
-#upgrade-location { margin: 3px 0 0; }
-#upgrade-preview { width: 100%; height: clamp(150px, 29dvh, 240px); border-radius: 8px; }
-#upgrade-note { margin: 0; }
-#upgrade-note:empty { display: none; }
+[data-offer-status="locked"] .offer-badge { gap: 0; color: var(--muted); background: var(--panel); border-color: #4a6066; }
 #flight-airline { margin-bottom: 7px; }
 .schedule-airline { display: block; color: var(--muted); font-size: .72rem; }
 #contract-detail { display: grid; gap: 12px; }

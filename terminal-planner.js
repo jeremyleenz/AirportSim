@@ -1494,6 +1494,6 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     paint("Layout saved for the next shift.");
     control("title").focus();
   });
-  return {load, close, requestClose, focusTerminal, fit, draw, tap, hover, clearHover, pan, cancelPlacement,
+  return {load, close, requestClose, focusTerminal, startBuild, fit, draw, tap, hover, clearHover, pan, cancelPlacement,
     beginWingDrag, dragWing, endWingDrag, cancelWingDrag};
 }

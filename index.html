@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=73">
+  <link rel="stylesheet" href="styles.css?v=74">
   <script defer src="renderer.js?v=6"></script>
-  <script defer src="layout.js?v=51"></script>
+  <script defer src="layout.js?v=52"></script>
   <script defer src="airport.js?v=63"></script>
   <script defer src="passengers.js?v=67"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=40"></script>
-  <script defer src="game.js?v=129"></script>
+  <script defer src="terminal-planner.js?v=41"></script>
+  <script defer src="game.js?v=130"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -110,7 +110,6 @@
           <span id="goal-count"></span>
         </div>
         <div id="between-shifts" class="between-shifts" hidden>
-          <button type="button" id="view-upgrades" class="secondary">Airport upgrades</button>
           <button type="button" id="view-planner" class="secondary">Terminal layout</button>
           <button type="button" id="view-contracts" class="secondary">Airline contracts</button>
           <button type="button" id="view-report" class="secondary">View shift report</button>
@@ -353,6 +352,16 @@
         <div><dt>Passengers left behind</dt><dd id="report-missed"></dd></div>
         <div><dt>Operating profit</dt><dd id="report-profit"></dd></div>
       </dl>
+      <section id="report-capacity" aria-labelledby="report-capacity-title" hidden>
+        <h3 id="report-capacity-title">Expand capacity</h3>
+        <p id="report-capacity-note" class="detail-copy" hidden></p>
+        <div class="between-shifts">
+          <button type="button" class="secondary" data-capacity="security">Add a security lane</button>
+          <button type="button" class="secondary" data-capacity="checkIn">Add a check-in desk</button>
+          <button type="button" class="secondary" data-capacity="carousel">Add a baggage carousel</button>
+          <button type="button" class="secondary" data-capacity="gate">Add Gate A03</button>
+        </div>
+      </section>
       <div id="report-delays" class="flow-stats"></div>
       <div id="report-overnight-arrivals" hidden></div>
       <p id="report-overnight" class="detail-copy"></p>
@@ -370,7 +379,6 @@
     <div class="report-actions">
       <p id="report-save-status" class="detail-copy"></p>
       <div class="between-shifts">
-        <button type="button" id="report-upgrades" class="secondary">Airport upgrades</button>
         <button type="button" id="report-planner" class="secondary">Terminal layout</button>
         <button type="button" id="report-contracts" class="secondary">Airline contracts</button>
         <button type="button" id="report-tomorrow" class="secondary">Tomorrow’s schedule</button>
@@ -419,29 +427,6 @@
         <thead><tr><th scope="col">Flight</th><th scope="col">Arrival</th><th scope="col">Boarding</th><th scope="col">Takeoff</th></tr></thead>
         <tbody id="tomorrow-rows"></tbody>
       </table>
-    </div>
-  </dialog>
-  <dialog id="upgrade-shop" class="shift-dialog" aria-labelledby="upgrade-title">
-    <div class="report-head">
-      <div><p id="upgrade-opening"></p><h2 id="upgrade-title">Airport upgrades</h2></div>
-      <button type="button" id="close-upgrades" class="dialog-close" aria-label="Close airport upgrades" autofocus>×</button>
-    </div>
-    <div class="report-body upgrade-body">
-      <div class="detail-stat"><span>Available treasury</span><b id="upgrade-budget"></b></div>
-      <div id="upgrade-offers" class="upgrade-offers"></div>
-      <section id="upgrade-placement" aria-labelledby="upgrade-name" hidden>
-        <div>
-          <h3 id="upgrade-name" tabindex="-1"></h3>
-          <p id="upgrade-location" class="detail-copy"></p>
-        </div>
-        <canvas id="upgrade-preview" aria-label="Isometric preview of the upgrade location" aria-describedby="upgrade-location"></canvas>
-      </section>
-      <p id="upgrade-note" class="detail-copy" role="status"></p>
-    </div>
-    <div id="upgrade-confirm" class="report-actions between-shifts" hidden>
-      <p id="upgrade-lock-reason" class="detail-copy planning-lock-reason" hidden></p>
-      <button type="button" id="back-to-upgrades" class="secondary">Back to upgrades</button>
-      <button type="button" id="buy-upgrade" class="primary" aria-describedby="upgrade-lock-reason" disabled>Buy upgrade</button>
     </div>
   </dialog>
   <dialog id="reset-dialog" class="shift-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">

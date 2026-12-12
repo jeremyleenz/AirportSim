@@ -559,26 +559,26 @@ const airportLayouts = (() => {
     }
   };
   const expandedClaimCarousel = {x: 38.75, z: 23.65};
+  // Keep the original site IDs and geometry for airports saved before player placement.
   const upgrades = {
     gate: {
-      name: "Third gate · A03", price: 140000, description: "Handle a third aircraft at the terminal.",
-      site: {id: "east-concourse", name: "East end of the concourse", note: "The concourse extends east with shared seating, a corner toilet lobby and a larger baggage claim hall."}
+      name: "Gate A03", price: 140000,
+      site: {id: "east-concourse"}
     },
     carousel: {
-      name: "Second baggage carousel", price: 115000, description: "Handle two baggage claims at once.",
-      site: {id: "near-exit", name: "Near arrivals exit", x: carouselX, z: 25.05},
-      legacySite: {id: "near-belt", name: "Near Carousel 1", x: carouselX, z: 24.35}
+      price: 115000,
+      site: {id: "near-exit", x: carouselX, z: 25.05},
+      legacySite: {id: "near-belt", x: carouselX, z: 24.35}
     },
     security: {
-      name: "Third security lane", price: 120000, description: "Add a screening lane you can staff when queues build.",
-      site: {id: "west", name: "Beside the café", bankXs: [middleLaneX, rightLaneX, leftLaneX]},
-      legacySite: {id: "middle", name: "Between the lanes", bankXs: [leftLaneX, rightLaneX, middleLaneX]}
+      price: 120000,
+      site: {id: "west", bankXs: [middleLaneX, rightLaneX, leftLaneX]},
+      legacySite: {id: "middle", bankXs: [leftLaneX, rightLaneX, middleLaneX]}
     },
     checkIn: {
-      name: "Third check-in desk", price: 110000, description: "Add a desk with its own queue and baggage belt.",
-      site: {id: "middle", name: "Between the desks", bankXs: [leftDeskX, rightDeskX, middleDeskX],
-        note: "Desk 2 shifts toward baggage claim to make room."},
-      legacySite: {id: "near-security", name: "Near security", bankXs: [middleDeskX, rightDeskX, leftDeskX]}
+      price: 110000,
+      site: {id: "middle", bankXs: [leftDeskX, rightDeskX, middleDeskX]},
+      legacySite: {id: "near-security", bankXs: [middleDeskX, rightDeskX, leftDeskX]}
     }
   };
 
@@ -1619,11 +1619,6 @@ const airportLayouts = (() => {
     return "";
   }
 
-  // Estimate space for a bank when offering preset upgrades.
-  function stationSpan(item) {
-    return !item.turn ? stationSpacing : item.width + (item.turn === 2 ? 1.6 : 1.2);
-  }
-
   function placementProblem(layout, {legacyCafe = false, draft = false, restoring = false, onBypass} = {}) {
     const {placements, security, terminal} = layout;
     if (layout.wingProblem) return layout.wingProblem;
@@ -1899,73 +1894,6 @@ const airportLayouts = (() => {
     return placementProblem(layout, {legacyCafe: !placements.cafe, restoring: true}) ? undefined : placements;
   }
 
-  function placementsForUpgrade(purchased, placements, type) {
-    if (!placements) return placements;
-    if (type === "gate") {
-      const base = withUpgrades(purchased);
-      const original = withUpgrades({...purchased, gate: undefined});
-      const result = {...placements};
-      if (result["wall-east"]) result["wall-east"] = {x: base.baseline.right + Math.max(0, result["wall-east"].x - starter.baggageClaim.outerX), z: 0};
-      const inOldRoom = (pos, offset = 0) => pos.x + offset >= starter.terminal.right && pos.z >= starter.restrooms.dividerZ;
-      for (const {id, x, z} of base.baggageClaim.carousels) {
-        if (!result[id] || !inOldRoom(result[id], 3.275)) continue;
-        const previous = original.baggageClaim.carousels.find(carousel => carousel.id === id);
-        result[id] = {...result[id], x: result[id].x + x - previous.x, z: result[id].z + z - previous.z};
-      }
-      for (const {id, x, z} of base.baggageClaim.seating) {
-        if (!result[id] || !inOldRoom(result[id])) continue;
-        const previous = original.baggageClaim.seating.find(seat => seat.id === id);
-        if (previous) result[id] = {...result[id], x: result[id].x + x - previous.x, z: result[id].z + z - previous.z};
-      }
-      for (const id of claimSeatIds) {
-        if (result[id] && inOldRoom(result[id]) && !base.baggageClaim.seating.some(seat => seat.id === id)) {
-          result[id] = {...result[id], x: result[id].x + base.baggageClaim.leftX - starter.terminal.right};
-        }
-      }
-      return placementProblem(withUpgrades(purchased, {placements: result})) ? null : result;
-    }
-    if (type === "carousel") {
-      const layout = withUpgrades(purchased, {placements});
-      if (!placementProblem(layout)) return placements;
-      // A carousel search cannot repair a legacy airport with an open checkpoint.
-      if (securityProblem(withUpgrades({...purchased, carousel: undefined}, {placements}))) return null;
-      return findAvailablePlacement(purchased, placements, "carousel-2");
-    }
-    const id = type === "checkIn" ? "check-in-3" : "security-3";
-    const layout = withUpgrades(purchased, {placements});
-    if (!placementProblem(layout)) return placements;
-    const added = planningItems(layout).find(item => item.id === id);
-    const {left, right} = placementArea(added, layout);
-    // The nearest available point is the preferred site or an edge of the free space between stations.
-    const neighbours = planningItems(layout).filter(item => item.type === "checkIn" || item.type === "security");
-    const positions = [added.x, left, right, ...neighbours.flatMap(bank => {
-      const spacing = (stationSpan(bank) + stationSpacing) / 2;
-      const center = bank.x + bank.offsetX;
-      return [center - spacing, center + spacing];
-    })];
-    positions.sort((a, b) => Math.abs(a - added.x) - Math.abs(b - added.x));
-    for (const x of positions) {
-      const candidate = {...placements, [added.id]: {x, z: added.z}};
-      if (!placementProblem(withUpgrades(purchased, {placements: candidate}))) return candidate;
-    }
-    return null;
-  }
-
-  function findAvailablePlacement(upgrades, placements, id) {
-    const provisional = {...placements, [id]: placements[id] ?? {x: 0, z: 0}};
-    const layout = withUpgrades(upgrades, {placements: provisional});
-    const item = planningItems(layout).find(item => item.id === id);
-    const {left, right, back, front, originZ} = placementArea(item, layout);
-    const originX = starter.checkIn.banks[0].x;
-    for (let xIndex = Math.ceil((left - originX) / .6); xIndex <= Math.floor((right - originX) / .6); xIndex++) {
-      for (let zIndex = Math.ceil((back - originZ) / .5); zIndex <= Math.floor((front - originZ) / .5); zIndex++) {
-        const candidate = {...placements, [id]: {x: Number((originX + xIndex * .6).toFixed(2)), z: Number((originZ + zIndex * .5).toFixed(2))}};
-        if (!placementProblem(withUpgrades(upgrades, {placements: candidate}))) return candidate;
-      }
-    }
-    return null;
-  }
-
   function constructionCost(applied, draft) {
     const area = layout => layout.footprint.reduce((sum, part) => sum + rectArea(part), 0);
     const existingFootprint = {...applied.placements};
@@ -2042,7 +1970,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
-    findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
+    perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, planningItems, placementArea, movePlacement, constructionCost,
+    equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

@@ -20,17 +20,17 @@ The base schedule stays available after a loss so players can earn money back th
 
 ## 3. Offer the first capacity upgrades (complete for MVP)
 
-Players can buy a second baggage carousel, a third security lane, or a third check-in desk between shifts. A decent first shift can fund one upgrade. Players choose what to buy based on the bottlenecks they encountered. The purchase confirmation previews the facility’s fixed placement.
+The shift report offers capacity shortcuts into Terminal layout and highlights one when the shift recorded busy queues with every station staffed or a wait for a free carousel. Players choose where to place each facility. A decent first shift can fund one addition.
 
-- **Second carousel** adds capacity near the arrivals exit so two flights can use baggage claim at once. When more than one ready flight is waiting, players can change which flight gets the next free carousel.
-- **Third security lane** adds a screening lane beside the café that players can staff when queues build.
-- **Third check-in desk** adds a desk with its own queue and baggage belt. The second desk shifts toward baggage claim to make room.
+- **Baggage carousel** lets another flight use baggage claim. When several ready flights are waiting, players can choose which flight gets the next free carousel.
+- **Security lane** adds a scanner and its own queue. Players can staff it when queues build.
+- **Check-in desk** adds a desk with its own queue and baggage belt.
 
-Each completed purchase saves the updated treasury and the facility’s placement. Upgrades are available the next morning and are restored when the game reopens. The base schedule remains available after each upgrade.
+Applying the layout saves the updated treasury and facility placements. New facilities open the next morning and are restored when the game reopens.
 
 ## 4. Add a third gate and the first route contracts (complete for MVP)
 
-Gate A03 costs $140,000 and extends the concourse east. The upgrade preview shows the new stand and jet bridge. The 12-flight base timetable stays available, and players can buy A03 when they want more room for overlapping turnarounds.
+Gate A03 costs $140,000 and can be placed on an exterior wall with room for the lounge and aircraft stand. Players can extend the terminal themselves to make room for overlapping turnarounds. The 12-flight base timetable stays available.
 
 Players can sign routes independently between shifts. Pacific Link adds a late-morning Christchurch turnaround, Kōwhai Air offers two flights each to Canberra and Queenstown, Pacific Atlas adds two late-day Gold Coast turnarounds, and Southern Arc adds a Sydney turnaround during the afternoon peak. Each preview shows flight times, daily passenger and baggage volumes, and potential earnings. Signing all five brings the schedule to 20 daily departures. Contracts are saved alongside purchases and can be ended between shifts.
 

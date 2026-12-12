@@ -10,7 +10,7 @@ The game saves your shift in this browser as you play, when you pause, and when 
 
 To start over, open **Operations → Terminal** and choose **Reset progress** at the bottom. Confirming starts Day 1 and removes the current run and its upgrades.
 
-Between shifts, open **Airport upgrades** to buy a second baggage carousel, a third security lane, a third check-in desk, or Gate A03. You can buy several upgrades if the treasury covers them. The confirmation screen previews where each upgrade will go. The game saves the purchase and location together with the updated treasury. Purchased facilities are available the next morning.
+Between shifts, use **Expand capacity** in the shift report to place a baggage carousel, security lane, check-in desk, or Gate A03 in **Terminal layout**. The report can highlight a facility based on queues and carousel waits from the shift. Place items on the map and choose **Apply layout** to pay for construction and open the facilities next morning.
 
 Open **Terminal layout** between shifts. Click or tap an item to select it. Click it again or choose **Move** to pick it up, then click the destination to place it. Use **Copy** (D) on repeatable equipment or a partition to place a new one with the same orientation. The action bar keeps **Rotate** in the same spot for repeated turns. Open **Build** and choose a model under **Terminal**, **Seats**, **Services**, or **Decor**, then click the map to place it. Single seats, trees and plants stay ready for repeated placement. Choose **Walls** and mark successive endpoints to draw connected segments. Select an interior wall, including the screening wall, and use **Redraw** to choose both endpoints anywhere inside the terminal. You can also rotate or remove it.
 

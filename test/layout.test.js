@@ -11,8 +11,7 @@ const source = scripts.map(file => fs.readFileSync(path.join(__dirname, "..", fi
 const {airportLayouts, createAirport, createPassengerFlow, createBaggage} = vm.runInNewContext(
   source + "\n;({airportLayouts, createAirport, createPassengerFlow, createBaggage})"
 );
-const {withUpgrades, planningItems, placementProblem, movePlacement, readPlacements,
-  placementsForUpgrade, findAvailablePlacement, constructionCost} = airportLayouts;
+const {withUpgrades, planningItems, placementProblem, movePlacement, readPlacements, constructionCost} = airportLayouts;
 
 function move(upgrades, placements, id, changes) {
   const layout = withUpgrades(upgrades, {placements});
@@ -81,12 +80,14 @@ test("screening walls preserve the entrance aisle and move the lane equipment an
   assert.equal(airport.luggageFromDesk(flow.checkIn[0].x, flow.checkIn[0].deskZ)[0][2], flow.checkIn[0].deskZ);
 });
 
-test("a custom carousel follows the baggage claim relocation when the concourse expands", () => {
-  const placements = move({}, {}, "carousel-1", {x: 15.95});
+test("a saved concourse expansion restores its enlarged baggage claim and custom carousel", () => {
   const upgrades = {gate: "east-concourse", carousel: "near-exit"};
-  const migrated = placementsForUpgrade(upgrades, placements, "gate");
-  const layout = withUpgrades(upgrades, {placements: migrated});
+  const placements = readPlacements(upgrades, {"carousel-1": {x: 26.4, z: 23.65}});
+  assert.ok(placements);
+  const layout = withUpgrades(upgrades, {placements});
   assert.equal(placementProblem(layout), "");
+  assert.ok(layout.terminal.right > withUpgrades({}).terminal.right);
+  assert.ok(layout.gates.some(gate => gate.id === "A03"));
   assert.ok(Math.abs(layout.baggageClaim.carousels[0].x - 26.4) < 1e-8);
   assert.ok(Math.abs(layout.baggageClaim.carousels[0].z - 23.65) < 1e-8);
   const airport = createAirport(layout);
@@ -101,8 +102,8 @@ test("the draft charges only for construction since the last applied layout", ()
   assert.equal(constructionCost(applied, expanded), 6930);
   assert.equal(constructionCost(expanded, expanded), 0);
 
-  const upgrades = {checkIn: "middle"};
-  const withDesk = plan(upgrades, placementsForUpgrade(upgrades, placements, "checkIn"));
+  const withDesk = plan({}, {...placements, "unit-checkIn-1": {x: -36.15, z: 20.25}});
+  assert.equal(placementProblem(withDesk.layout), "");
   assert.equal(constructionCost(expanded, withDesk), 110000);
   const freeMove = plan({}, move({}, {}, "check-in-1", {x: 2.85}));
   assert.equal(constructionCost(applied, freeMove), 0);
@@ -123,8 +124,7 @@ test("relocated stands and a relocated runway rebuild the usable airfield", () =
 
 test("paid amenities require clear floor space and restore their capacity", () => {
   const expanded = move({}, {}, "wall-west", {x: -46.95});
-  const placements = findAvailablePlacement({}, expanded, "retail-kiosk");
-  assert.ok(placements);
+  const placements = {...expanded, "retail-kiosk": {x: -44.55, z: 10}};
   const restored = readPlacements({}, placements);
   assert.equal(JSON.stringify(restored), JSON.stringify(placements));
   const layout = withUpgrades({}, {placements: restored});
