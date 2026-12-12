@@ -193,12 +193,16 @@ const airportLayouts = (() => {
       const {fixed, turn, axis} = edges.find(edge => edge.id === spec.parent);
       const connected = edges.filter(edge => edge.turn === turn && Math.abs(edge.fixed - fixed) <= 1e-8)
         .reduce((sum, edge) => sum + Math.max(0, Math.min(edge.to, spec.to) - Math.max(edge.from, spec.from)), 0);
-      if (connected < 4 - 1e-8) {
+      if (spec.wallResize && connected <= 1e-8) {
+        return {footprint, edges, wings, issue: "Keep the expanded floor connected to the terminal."};
+      }
+      if (!spec.wallResize && connected < 4 - 1e-8) {
         return {footprint, edges, wings, issue: "Keep at least 4 m of the new floor connected to the terminal."};
       }
-      if (!(spec.to - spec.from >= 4 - 1e-8 && spec.depth >= 3 - 1e-8)) {
+      if (!spec.wallResize && spec.depth < 3 - 1e-8) {
         return {footprint, edges, wings, issue: "A wing needs 4 m of wall and at least 3 m of depth."};
       }
+      if (spec.depth <= 1e-8) return {footprint, edges, wings, issue: "Choose how far to extend the wall."};
       const tip = fixed + outward(turn) * spec.depth;
       const [low, high] = [Math.min(fixed, tip), Math.max(fixed, tip)];
       const rect = axis === "x" ? {left: low, right: high, back: spec.from, front: spec.to}
@@ -211,7 +215,9 @@ const airportLayouts = (() => {
       }
       wings.push({id, spec, turn, rect});
       footprint.push(rect);
-      edges.push(...rectEdges(rect, id));
+      const sides = rectEdges(rect, id);
+      if (spec.wallResize) sides[turn].extensionOf = spec.parent;
+      edges.push(...sides);
     }
     for (const edge of edges) {
       const spans = [];
@@ -254,6 +260,12 @@ const airportLayouts = (() => {
 
   function perimeterWall(layout, id) {
     return layout.perimeter.find(wall => wall.parts.some(edge => edge.id === id));
+  }
+
+  function resizedExteriorWall(layout, original, coordinate) {
+    const ids = new Set(original.parts.flatMap(part => part.extensionOf ? [part.id, part.extensionOf] : [part.id]));
+    return layout.perimeter.find(wall => wall.turn === original.turn && Math.abs(wall.fixed - coordinate) < 1e-8 &&
+      wall.parts.some(part => ids.has(part.id) || ids.has(part.extensionOf)));
   }
 
   function exteriorOwner(wall, along) {
@@ -1063,13 +1075,16 @@ const airportLayouts = (() => {
     }
     if (item.wing) {
       const wing = layout.wings.find(({id}) => id === item.wing);
-      const {rect, turn} = wing, sign = outward(item.turn);
+      const {rect, turn, spec} = wing, sign = outward(item.turn);
       const dimension = item.axis === "x" ? [rect.left, rect.right] : [rect.back, rect.front];
       const sideWall = item.turn % 2 !== turn % 2;
-      const minSize = sideWall ? 4 : 3;
+      const join = item.turn === (turn + 2) % 4;
+      const minWidth = spec.wallResize ? Math.min(.5, dimension[1] - dimension[0]) : 4;
+      const minDepth = spec.wallResize ? 0 : 3;
+      const minSize = sideWall ? minWidth : minDepth;
       const bounds = item.axis === "x" ? [-72, 72] : [-35, 62];
-      if (sign < 0) bounds[1] = Math.min(bounds[1], dimension[1] - minSize);
-      else bounds[0] = Math.max(bounds[0], dimension[0] + minSize);
+      if (sign < 0) bounds[1] = Math.min(bounds[1], join ? item.fixed : dimension[1] - minSize);
+      else bounds[0] = Math.max(bounds[0], join ? item.fixed : dimension[0] + minSize);
       return item.axis === "x" ? xAt(...bounds) : zAt(...bounds);
     }
     switch (id) {
@@ -1206,16 +1221,35 @@ const airportLayouts = (() => {
       return placements;
     }
     if (item.wing) {
-      const spec = layout.placements[item.wing];
       const wing = layout.wings.find(({id}) => id === item.wing);
       const coordinate = position[item.axis];
-      const revised = {...spec};
-      if (item.turn === wing.turn) revised.depth += (coordinate - item.fixed) * outward(item.turn);
-      else revised[outward(item.turn) < 0 ? "from" : "to"] = coordinate;
-      const placements = {...layout.placements, [item.wing]: revised};
+      const side = item.axis === "x" ? "z" : "x";
+      const depth = (coordinate - item.fixed) * outward(item.turn);
+      const placements = {...layout.placements};
+      const gates = layout.gates.filter(gate => gate.edgeId === item.id);
+      if (item.turn === (wing.turn + 2) % 4) {
+        // The join stays fixed. Extend only its exposed spans into the empty corner.
+        if (depth <= 1e-8) return layout.placements;
+        let number = 1;
+        for (const [from, to] of item.spans) {
+          while (placements["wing-" + number]) number++;
+          const id = "wing-" + number;
+          placements[id] = {parent: item.id, from, to, depth, wallResize: true};
+          for (const gate of gates.filter(gate => gate[side] >= from && gate[side] <= to)) {
+            placements[gate.id] = {...placements[gate.id], edgeId: id + "-" + wingSides[item.turn]};
+          }
+        }
+      } else {
+        const revised = {...placements[item.wing]};
+        if (item.turn === wing.turn) revised.depth += depth;
+        else revised[outward(item.turn) < 0 ? "from" : "to"] = coordinate;
+        if (item.extensionOf && revised.depth <= 1e-8) {
+          delete placements[item.wing];
+          for (const gate of gates) placements[gate.id] = {...placements[gate.id], edgeId: item.extensionOf};
+        } else placements[item.wing] = revised;
+      }
       for (const wall of layout.interiorWalls) {
         if (!wall.custom) continue;
-        const side = item.axis === "x" ? "z" : "x";
         const a = wall[side], b = side === "x" ? wall.endX : wall.endZ;
         if (item.spans.some(([from, to]) => a === b && a >= from && a <= to)) {
           placements[wall.id] = followEdge(placements[wall.id], item.axis, item.fixed, coordinate);
@@ -1738,6 +1772,7 @@ const airportLayouts = (() => {
         if (typeof position?.parent !== "string" || ![position.from, position.to, position.depth].every(Number.isFinite)) return undefined;
         const {parent, from, to, depth} = position;
         placements[id] = {parent, from, to, depth};
+        if (position.wallResize === true) placements[id].wallResize = true;
         continue;
       }
       if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
@@ -1919,7 +1954,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    perimeterWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

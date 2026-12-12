@@ -975,6 +975,31 @@ test("a terminal extension can grow past the corner of its connecting wall", () 
   assert.match(placementProblem(detached.layout), /at least 4 m.*connected/);
 });
 
+test("pulling the exposed attachment edge fills the corner beside the terminal", () => {
+  const placements = {"wing-1": {parent: "wall-front", from: -47.95, to: -23, depth: 8}};
+  const base = plan({}, placements);
+  const {front, back, floor} = base.layout.terminal;
+  const wall = planningItems(base.layout).find(item => item.id === "wing-1-back");
+  const grown = plan({}, move({}, placements, wall.id, {z: front - .5}));
+  assert.equal(placementProblem(grown.layout), "");
+  assert.equal(JSON.stringify(grown.placements["wing-1"]), JSON.stringify(placements["wing-1"]));
+  assert.equal(grown.layout.terminal.front, front);
+  assert.equal(constructionCost(base, grown), 1100);
+  assert.equal(airportLayouts.walkingMap(base.layout).open([-44, floor, front - .25]), false);
+  assert.equal(airportLayouts.walkingMap(grown.layout).open([-44, floor, front - .25]), true);
+
+  const nextWall = airportLayouts.resizedExteriorWall(grown.layout, wall, front - .5);
+  const saved = readPlacements({}, grown.placements);
+  assert.equal(plan({}, saved).layout.perimeter.find(edge => edge.id === nextWall.id).fixed, front - .5);
+  const flush = plan({}, move({}, saved, nextWall.id, {z: back}));
+  assert.equal(placementProblem(flush.layout), "");
+  assert.equal(airportLayouts.resizedExteriorWall(flush.layout, nextWall, back).id, "wall-back");
+
+  const restored = plan({}, move({}, saved, nextWall.id, {z: front}));
+  assert.equal(JSON.stringify(restored.placements), JSON.stringify(placements));
+  assert.equal(airportLayouts.resizedExteriorWall(restored.layout, nextWall, front).id, wall.id);
+});
+
 test("wall and room drawings create connected wings when they cross the shell", () => {
   const base = plan({}, {});
   const {layout} = base;

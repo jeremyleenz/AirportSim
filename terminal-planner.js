@@ -470,7 +470,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (!wallTool?.resize && (inspector.hidden || !exterior && !redraw)) hideResizeHandles();
     shrink.hidden = expand.hidden = addWing.hidden = !exterior || inspector.hidden;
     if (!addWing.hidden) addWing.disabled = !selected.spans.some(([from, to]) => to - from >= 4);
-    control("wing-actions").hidden = inspector.hidden || !selected?.wing;
+    control("wing-actions").hidden = inspector.hidden || !selected?.wing || Boolean(draft.placements[selected.wing]?.wallResize);
     if (!expand.hidden) {
       const step = selected.axis === "x" ? gridStepX : gridStepZ;
       shrink.textContent = "− " + step + " m";
@@ -812,7 +812,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (wallPreview?.coordinate === coord) return wallPreview;
     const candidate = Math.abs(coord - origin) < 1e-8 ? draft : candidateAt({x, z, [axis]: coord});
     const {layout} = candidate;
-    const wall = selected.parts.map(part => airportLayouts.perimeterWall(layout, part.id)).find(Boolean);
+    const wall = airportLayouts.resizedExteriorWall(layout, selected, coord);
     const edge = !layout.wingProblem && wall ? planningItems(layout).find(item => item.id === wall.id)
       : {...selected, [axis]: coord};
     const size = wingSize(airportLayouts.footprintBounds(layout.footprint));
