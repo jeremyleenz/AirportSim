@@ -416,8 +416,8 @@ const airportLayouts = (() => {
     "terminal-entrance": {label: "Terminal entrance", width: 3.6},
     "arrivals-exit": {label: "Arrivals exit", width: 1.65}
   };
-  const accessRampLength = 1.25;
   const accessApproachLength = 1.75;
+  const accessDoorWidths = {min: 1.2, max: 144, step: .6};
 
   function accessDoorAtEdge(edge, along) {
     const {fixed, id: edgeId, turn} = exteriorOwner(edge, along);
@@ -426,6 +426,17 @@ const airportLayouts = (() => {
 
   function accessDoorPoint(door, along = 0, outside = 0) {
     return localPoint({...door, turn: (door.turn + 2) % 4}, along, outside);
+  }
+
+  function accessDoorMullions(width) {
+    // Keep a clear bay on the centreline for arrivals using the exit.
+    const bays = 2 * Math.max(0, Math.ceil((width / 4.5 - 1) / 2)) + 1;
+    return Array.from({length: bays - 1}, (_, index) => width * ((index + 1) / bays - .5));
+  }
+
+  function accessDoorApproach(door) {
+    return boundsOf({...accessDoorPoint(door, 0, accessApproachLength / 2),
+      ...sizeAfterRotation({width: door.width, depth: accessApproachLength}, door.turn)});
   }
 
   function accessDoorGaps(layout, wallId) {
@@ -458,7 +469,7 @@ const airportLayouts = (() => {
       const pose = edge ? accessDoorAtEdge(edge, along) : placement;
       const wall = edge && layout.perimeter.find(wall => wall.turn === turn && wall.fixed === edge.fixed &&
         wall.spans.some(([from, to]) => along >= from - 1e-8 && along <= to + 1e-8));
-      const width = id === "terminal-entrance" && !placement ? 18 : spec.width;
+      const width = placement?.width ?? (id === "terminal-entrance" && !placement ? 18 : spec.width);
       return {...pose, id, edgeId, label: spec.label, width, turn, along, wallId: wall?.id, custom: Boolean(placement)};
     });
   }
@@ -704,9 +715,12 @@ const airportLayouts = (() => {
     }
     const pavement = [...layout.gates.map(aircraftStand), ...layout.gates.flatMap(taxiClearance), ...rearTaxiClearance(layout.gates, airfield.taxiwayZ),
       ...airfieldStructures(airfield), ...(airfield.apronLane ? [airfield.apronLane] : [])];
+    const doorApproaches = layout.accessDoors.map(accessDoorApproach);
     return ornaments.filter(item => {
       if (placements[item.id]) return !placements[item.id].removed;
       if (item.type === "plant") return true;
+      const size = item.type === "light" ? .7 : item.scale * 1.25;
+      if (doorApproaches.some(approach => intersectionArea(approach, boundsOf({...item, width: size, depth: size})) > 1e-8)) return false;
       if (layout.wings.some(({rect}) => fits(item, rect))) return false;
       if (driveway && (inFootprint(layout.footprint, item.x, item.z) || fits(item, roadBounds) && !item.id.startsWith("light-road-") ||
           fits(item, driveway))) return false;
@@ -1019,8 +1033,8 @@ const airportLayouts = (() => {
       if (wall) doors.push({id, ...doorPosition(wall, position.fraction)});
     }
     const solidWalls = interiorWalls.flatMap(wall => wallSections(wall, layoutWithAssets.security, doors));
-    return {...layoutWithAssets, accessDoors: terminalAccessDoors(layoutWithAssets),
-      interiorWalls, solidWalls, doors, floors, landscape: landscape(layoutWithAssets, assets)};
+    const withDoors = {...layoutWithAssets, accessDoors: terminalAccessDoors(layoutWithAssets)};
+    return {...withDoors, interiorWalls, solidWalls, doors, floors, landscape: landscape(withDoors, assets)};
   }
 
   // The initial room dividers are editable segments, just like player-built walls.
@@ -1297,7 +1311,7 @@ const airportLayouts = (() => {
         ({...rotated(item(id, "stall", label, x, frontZ, roomSize, roomSize, -roomSize / 2), turn, 4), blockId, roomSize})),
       ...layout.perimeter.map(wall),
       ...layout.accessDoors.map(({id, label, x, z, width, turn, edgeId}) =>
-        ({...rotated(item(id, "accessDoor", label, x, z, width, .85), turn), edgeId})),
+        ({...rotated(item(id, "accessDoor", label, x, z, width, .85), turn), edgeId, openingWidth: width})),
       ...airfieldStructures(airfield),
       ...Object.values(layout.assets).map(({id, label, x, z, width, depth, rotations, turn = 0}) =>
         ({...rotated(item(id, id, label, x, z, width, depth), turn, rotations), ground: true})),
@@ -1551,7 +1565,7 @@ const airportLayouts = (() => {
             placements[gate.id] = {...placements[gate.id], edgeId: id + "-" + wingSides[item.turn]};
           }
           for (const door of layout.accessDoors.filter(door => door.edgeId === item.id && door.along >= from && door.along <= to)) {
-            placements[door.id] = {x: door.x, z: door.z, edgeId: id + "-" + wingSides[item.turn]};
+            placements[door.id] = {...placements[door.id], x: door.x, z: door.z, edgeId: id + "-" + wingSides[item.turn]};
           }
         }
       } else {
@@ -1640,6 +1654,9 @@ const airportLayouts = (() => {
       if (origin.turn % 2) [width, depth] = [depth, width];
       walls.push([x - width / 2, x + width / 2, z - depth / 2, z + depth / 2]);
     }
+    for (const door of layout.accessDoors) {
+      for (const along of accessDoorMullions(door.width)) block(door, along, 0, .26, .38);
+    }
     for (const {frame, lounge} of layout.gates) {
       block(frame, gateDesk.x, gateDesk.z, 1.75, 1.05);
       // Block only the bench backs, leaving seat positions reachable.
@@ -1685,8 +1702,11 @@ const airportLayouts = (() => {
         }
       }
     }
-    const open = ([x, , z]) => inFootprint(footprint, x, z) &&
-      !walls.some(([l, r, b, f]) => x >= l && x <= r && z >= b && z <= f);
+    const contains = ([x, , z]) => inFootprint(footprint, x, z);
+    const open = position => {
+      const [x, , z] = position;
+      return contains(position) && !walls.some(([l, r, b, f]) => x >= l && x <= r && z >= b && z <= f);
+    };
     const corners = walls.flatMap(([l, r, b, f]) => [l - .025, r + .025]
       .flatMap(x => [b - .025, f + .025].map(z => point(x, z)))).filter(open);
     if (footprint.length > 1) {
@@ -1799,7 +1819,7 @@ const airportLayouts = (() => {
         .map(({x, z}) => point(x, z)).filter(open);
       return lanes.length ? lanes : publicEntrances();
     }
-    return {open, route, routesFrom, point, publicEntrances, entranceLanes};
+    return {contains, open, route, routesFrom, point, publicEntrances, entranceLanes};
   }
 
   function securityProblem(layout, onBypass) {
@@ -1915,7 +1935,7 @@ const airportLayouts = (() => {
       const wall = layout.perimeter.find(edge => edge.id === door.wallId);
       const half = door.width / 2 + (door.custom ? .15 : 0);
       if (!wall?.spans.some(([from, to]) => door.along - half >= from - 1e-8 && door.along + half <= to + 1e-8)) {
-        return door.custom ? "Place the " + door.label.toLowerCase() + " on a clear exterior wall."
+        return door.custom ? "Narrow the " + door.label.toLowerCase() + " or choose a longer, clear exterior wall."
           : "Leave the main entrance and arrivals exit on the exterior wall. Move the door to make room.";
       }
     }
@@ -2109,13 +2129,14 @@ const airportLayouts = (() => {
         .some(item => item !== door && item !== wall && overlaps(opening, item, .05));
       if (blocked) return "Keep both sides of the door clear of walls, queues and equipment.";
     }
-    for (const opening of accessOpenings) {
+    for (const [index, opening] of accessOpenings.entries()) {
       const {id, label, custom} = opening;
       if ((custom || id === "arrivals-exit") && [...furniture, ...sorted, ...dividers].some(item =>
-          (custom || placed(item)) && overlaps(item, opening, .1))) return "Leave the " + label.toLowerCase() + " clear.";
+          (custom || placed(item)) && overlaps(item, opening, item.type === "partition" && custom ? .03 : .1))) {
+        return "Leave the " + label.toLowerCase() + " clear.";
+      }
       if (!custom) continue;
-      const approach = boundsOf({...accessDoorPoint(opening, 0, accessApproachLength / 2),
-        ...sizeAfterRotation({width: layout.accessDoors.find(door => door.id === id).width, depth: accessApproachLength}, opening.turn)});
+      const approach = accessDoorApproach(layout.accessDoors[index]);
       const obstructions = [...airfieldPavement, roadBounds, parkingBounds, ...taxiLanes.map(lane => boundsOf(lane)),
         ...gates.map(gate => boundsOf(gate.stand)), ...items.filter(item => ["tower", "tree", "light"].includes(item.type)).map(item => boundsOf(item))];
       if ([...layout.footprint, ...obstructions].some(rect => intersectionArea(rect, approach) > 1e-8)) {
@@ -2189,6 +2210,10 @@ const airportLayouts = (() => {
       if (Object.hasOwn(accessDoorSpecs, id)) {
         if (typeof position.edgeId !== "string") return undefined;
         placements[id].edgeId = position.edgeId;
+        if (position.width !== undefined) {
+          if (!Number.isFinite(position.width) || position.width < accessDoorWidths.min || position.width > accessDoorWidths.max) return undefined;
+          placements[id].width = position.width;
+        }
         continue;
       }
       const type = catalogueUnit(id)?.type;
@@ -2525,7 +2550,7 @@ const airportLayouts = (() => {
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
     perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge,
-    accessDoorAtEdge, accessDoorPoint, accessDoorSpecs, accessDoorGaps, wallSpanSections, accessRampLength, accessApproachLength,
+    accessDoorAtEdge, accessDoorPoint, accessDoorWidths, accessDoorMullions, accessDoorGaps, wallSpanSections, accessApproachLength,
     drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, planningItems, placementArea, movePlacement, constructionCost,
     equipment, layoutAdditions, repeatableAdditions, capacityIds, capacityBuild, capacitySite, capacityGateExpansion, gateSpanLimits, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset, assetBounds,
     deskExit, screeningApproach, screeningExit, airfieldPoint, rotateAirfield, airportBounds, sideRoadDriveway,

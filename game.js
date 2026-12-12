@@ -2294,7 +2294,7 @@
     const selectedAircraft = aircraft.find(object => object.flightId === state.selected);
     const carTravel = state.now * 2.4;
     for (const vehicle of scene.traffic) {
-      const distance = (vehicle.offset + carTravel) % 110 - 55;
+      const distance = (vehicle.offset + carTravel) % vehicle.span - vehicle.span / 2;
       moving.push({...vehicle, x: vehicle.x + distance * vehicle.dx, z: vehicle.z + distance * vehicle.dz});
     }
     const people = airport.passengerActors(scene.outfits, occupancy, scene.claimedLuggage, scene.securityTray, state.now);

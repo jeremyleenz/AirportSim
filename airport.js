@@ -27,7 +27,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const customFloor = Object.keys(layout.placements).some(id => /^wall-(screen|security|claim|lobby)/.test(id));
   const {road, parking} = layout.assets;
   const {rotateOffset, localPoint, stationPoint, gateDoor, gateDesk, gateBack, assetBounds, airfieldPoint, sideRoadDriveway} = airportLayouts;
-  const {shopFixtures, venueEntry, accessDoorGaps, wallSpanSections, accessRampLength, accessApproachLength} = airportLayouts;
+  const {shopFixtures, venueEntry, accessDoorGaps, accessDoorMullions, wallSpanSections, accessApproachLength} = airportLayouts;
   const runwayDirections = airfieldTurn === 1 ? ["36", "18"] : airfieldTurn === 3 ? ["18", "36"] : ["09", "27"];
   const runwayName = airfieldTurn % 2 ? "18 / 36" : "09 / 27";
   function airfieldPose(x, z, angle) {
@@ -45,6 +45,17 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
   const [entrance, airsideExit] = layout.accessDoors;
   const roadsidePlanters = [-36.7, -33, -24, -7, 5, buildingRight - 1.8];
+  const streetLevel = floor - .16;
+  const terrain = -.076;
+  const pavement = "#bdc5b8";
+  const street = assetBounds(road), carPark = assetBounds(parking);
+  const roadAtLeft = road.x < (buildingLeft + buildingRight) / 2;
+  const curb = roadAtLeft ? street.right : street.left;
+  const frontDoors = layout.accessDoors.filter(door => door.turn === 2);
+  const frontageEnds = [curb, ...frontDoors.flatMap(door => [door.x - door.width / 2, door.x + door.width / 2])];
+  const forecourt = road.turn % 2
+    ? {left: Math.min(...frontageEnds), right: Math.max(...frontageEnds), back: terminalFrontZ - .1, front: terminalFrontZ + 6}
+    : {left: buildingLeft - 1, right: buildingRight + 4.5, back: terminalFrontZ - .1, front: street.back};
   const {sortingZ: sortingBeltZ, beltDescent: [descentStartZ, descentEndZ], transfer: baggageTransfer, ...checkIn} = layout.checkIn;
   const checkInQueue = {...checkIn, banks: checkIn.banks.map(({deskOffsets, ...bank}) =>
     ({...bank, desks: deskOffsets.map(offset => bank.x + offset)}))};
@@ -394,49 +405,38 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     mesh.rect(0, -.08, 0, 560, 560, grass);
     const grassColors = ["#90a688", "#8ba184", "#93a989", "#8da382"];
     for (let i = -9; i <= 9; i++) mesh.rect(i * 12 + 6, -.076, -10, 12, 145, grassColors[(i + 12) % 4]);
-    const carPark = assetBounds(parking);
+    const pave = ({left, right, back, front}, y, color) => {
+      if (right > left && front > back) mesh.box((left + right) / 2, terrain, (back + front) / 2,
+        right - left, y - terrain, front - back, color);
+    };
+    pave(forecourt, floor, pavement);
     if (road.turn % 2) {
-      const street = assetBounds(road);
-      const roadAtLeft = road.x < (buildingLeft + buildingRight) / 2;
-      const curb = roadAtLeft ? street.right : street.left;
-      const near = terminalFrontZ - .1;
-      const far = terminalFrontZ + 6;
-      const ends = [curb, ...layout.accessDoors.filter(door => door.turn === 2)
-        .flatMap(door => [door.x - door.width / 2, door.x + door.width / 2])];
-      const left = Math.min(...ends), right = Math.max(...ends);
-      mesh.rect((left + right) / 2, .02, (near + far) / 2, right - left, far - near, "#a5ada1");
-      const drive = sideRoadDriveway(road, parking);
-      if (drive.right > drive.left) mesh.rect((drive.left + drive.right) / 2, .021, parking.z, drive.right - drive.left + .1, 4, asphalt);
+      pave(sideRoadDriveway(road, parking), streetLevel + .02, asphalt);
       const crossing = road.x + (roadAtLeft ? 1 : -1) * 2.05;
-      for (let n = -3; n <= 3; n++) mesh.rect(crossing, .044, near + 3.25 + n * .58, 2.55, .26, white);
+      for (let n = -3; n <= 3; n++) mesh.rect(crossing, streetLevel + .044, forecourt.back + 3.25 + n * .58, 2.55, .26, white);
       return mesh;
     }
-    const curbStart = buildingLeft - 1, curbEnd = buildingRight + 4.5;
-    const curbFar = road.z - road.depth / 2;
-    const curbNear = terminalFrontZ -.1;
-    mesh.rect((curbStart + curbEnd) / 2, .02, (curbFar + curbNear) / 2, curbEnd - curbStart, curbFar - curbNear, "#a5ada1");
-    const drivewayStart = road.z + road.depth / 2;
-    const drivewayEnd = carPark.back;
-    if (drivewayEnd > drivewayStart) {
-      mesh.rect(parking.x, .021, (drivewayStart + drivewayEnd) / 2, 4, drivewayEnd - drivewayStart + .1, asphalt);
-    }
-    for (const {x} of layout.accessDoors.filter(door => door.turn === 2 && door.x >= road.x - road.width / 2 + 2 &&
-        door.x <= road.x + road.width / 2 - 2)) {
+    pave({left: parking.x - 2, right: parking.x + 2, back: street.front, front: carPark.back}, streetLevel + .02, asphalt);
+    for (const {x} of frontDoors.filter(door => door.x >= street.left + 2 && door.x <= street.right - 2)) {
       const z = road.z - 2.05;
-      for (let n = -3; n <= 3; n++) mesh.rect(x + n * .58, .044, z, .26, 2.55, white);
+      for (let n = -3; n <= 3; n++) mesh.rect(x + n * .58, streetLevel + .044, z, .26, 2.55, white);
     }
     for (const x of roadsidePlanters) {
-      mesh.rect(x + road.x, .035, road.z - 5.3, 3.6, 1.45, "#798e77");
-      mesh.rect(x + road.x, .037, road.z - 4.53, 3.8, .13, concrete);
+      const center = x + road.x, z = road.z - 5.3;
+      if (center - 1.9 < forecourt.left || center + 1.9 > forecourt.right || z - .75 < forecourt.back) continue;
+      if (!layout.landscape.some(tree => tree.type === "tree" && Math.hypot(tree.x - center, tree.z - z) < .05)) continue;
+      mesh.rect(center, floor + .006, z, 3.6, 1.45, "#798e77");
+      mesh.rect(center, floor + .008, road.z - 4.53, 3.8, .13, concrete);
     }
     return mesh;
   }
 
   function groundEquipment() {
-    const roadMesh = new Mesh().rect(0, .025, 0, road.width, road.depth, asphalt)
+    const base = ({width, depth}, color) => new Mesh().box(0, terrain - streetLevel, 0, width, streetLevel - terrain, depth, color);
+    const roadMesh = base(road, "#68706a").rect(0, .025, 0, road.width, road.depth, asphalt)
       .rect(0, .031, -3.65, 93, .14, "#d4d4bb").rect(0, .032, 3.65, 97, .13, "#bac4b9");
     for (let x = -48; x < 52; x += 3.7) roadMesh.rect(x, .033, -.2, 1.7, .13, "#dce0cf");
-    const parkingMesh = new Mesh().rect(0, .018, 0, parking.width, parking.depth, "#64726d")
+    const parkingMesh = base(parking, "#727d72").rect(0, .018, 0, parking.width, parking.depth, "#64726d")
       .rect(0, .022, 4.2, 38, .12, "#d9dcbd");
     for (let x = -17.5; x < 19.5; x += 2.6) {
       parkingMesh.rect(x, .024, 2, .09, 4.4, "#c5c9aa");
@@ -465,7 +465,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return [
       ...links,
       ...[[road, roadMesh], [parking, parkingMesh], [layout.assets.tower, towerMesh]].map(([asset, mesh]) => ({
-        mesh, x: asset.x, z: asset.z, angle: (asset.turn ?? 0) * Math.PI / 2, stationId: asset.id, stationEquipment: true,
+        mesh, x: asset.x, y: asset.id === "tower" ? 0 : streetLevel, z: asset.z,
+        angle: (asset.turn ?? 0) * Math.PI / 2, stationId: asset.id, stationEquipment: true,
         castShadow: asset.id === "tower"
       }))
     ];
@@ -474,9 +475,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   function landscapeScene() {
     return layout.landscape.map(({id, type, x, z, scale, height, dual, turn = 0}) => {
       const mesh = new Mesh();
+      const paved = x >= forecourt.left && x <= forecourt.right && z >= forecourt.back && z <= forecourt.front;
       if (type === "plant") planter(mesh, 0, floor, 0, scale);
-      else if (type === "tree") tree(mesh, 0, 0, scale);
-      else lamp(mesh, 0, 0, height, dual);
+      else if (type === "tree") tree(mesh, 0, paved ? floor : 0, 0, scale);
+      else lamp(mesh, 0, paved ? floor : 0, height, dual);
       return {mesh, x, z, angle: turn * Math.PI / 2, stationId: id, stationEquipment: true};
     });
   }
@@ -1448,14 +1450,27 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return layout.accessDoors.map(({id, x, z, turn, width}) => {
       const mesh = new Mesh();
       const half = width / 2;
-      const color = id === "terminal-entrance" ? teal : frame;
-      mesh.rect(0, floor + .05, -.2, width, .62, color);
-      for (const side of [-1, 1]) mesh.box(side * half, floor, 0, .16, 1.25, .29, color);
-      if (width < 5) mesh.box(0, floor + 1.19, 0, width + .16, .15, .29, teal);
-      mesh.face([[-half, floor, 0], [-half, .04, accessRampLength],
-        [half, .04, accessRampLength], [half, floor, 0]], concrete, [0, 1, 0]);
-      mesh.rect(0, .039, (accessRampLength + accessApproachLength) / 2,
-        width, accessApproachLength - accessRampLength, concrete);
+      const fascia = id === "terminal-entrance" ? teal : frame;
+      const depth = accessApproachLength;
+      mesh.box(0, terrain, depth / 2, width, floor - terrain + .006, depth, pavement);
+      mesh.rect(0, floor + .055, 0, width, .42, "#929f9a");
+      for (const distance of [.54, 1.13]) mesh.rect(0, floor + .009, distance, width, .022, "#a5b1a6");
+      const mullions = accessDoorMullions(width);
+      for (const along of mullions) {
+        mesh.rect(along, floor + .01, depth / 2 + .15, .022, depth - .3, "#a5b1a6");
+        mesh.box(along, floor + .02, 0, .22, 2.22, .29, glass);
+      }
+      for (const jamb of [-half - .065, ...mullions, half + .065]) {
+        mesh.box(jamb, floor, 0, .13, 2.25, .34, frame);
+        mesh.box(jamb, floor + .12, .17, .09, 1.96, .035, "#8faead");
+        mesh.box(jamb, floor + .88, .199, .12, .065, .025, white);
+      }
+      mesh.box(0, floor + 2.12, 0, width + .26, .25, .32, fascia);
+      mesh.box(0, floor + 2.36, .37, width + .32, .12, 1.12, pale);
+      const edges = [-half, ...mullions, half];
+      for (let bay = 1; bay < edges.length; bay++) {
+        mesh.box((edges[bay - 1] + edges[bay]) / 2, floor + 2.34, .52, .35, .025, .095, white);
+      }
       return {mesh, x, z, angle: (turn + 2) % 4 * Math.PI / 2, stationId: id, stationEquipment: true};
     });
   }
@@ -1820,13 +1835,14 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (let i = 0; i < 12; i++) {
       if (i % 4 === 2) continue;
       const [x, z] = rotateOffset(-16.1 + i * 2.6, 1.8, parking.turn);
-      fleet.push({mesh: cars[i % cars.length], x: parking.x + x, z: parking.z + z, angle: Math.PI + (parking.turn ?? 0) * Math.PI / 2});
+      fleet.push({mesh: cars[i % cars.length], x: parking.x + x, y: streetLevel, z: parking.z + z,
+        angle: Math.PI + (parking.turn ?? 0) * Math.PI / 2});
     }
     const traffic = Array.from({length: 5}, (_, i) => {
       const direction = i < 3 ? 1 : -1;
       const [dx, dz] = rotateOffset(direction, 0, road.turn);
-      return {mesh: cars[i % cars.length], ...localPoint(road, 0, direction > 0 ? -1.65 : 1.45),
-        angle: (direction + (road.turn ?? 0)) * Math.PI / 2, dx, dz, offset: i * 22};
+      return {mesh: cars[i % cars.length], ...localPoint(road, 0, direction > 0 ? -1.65 : 1.45), y: streetLevel,
+        angle: (direction + (road.turn ?? 0)) * Math.PI / 2, dx, dz, offset: i * 22, span: road.width};
     });
     const outfits = ["#b66e5e", "#4b807e", "#c9a354", "#ece1ce", "#556e89", "#81936c", "#906d81"]
       .map((tint, i) => {

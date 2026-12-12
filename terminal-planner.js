@@ -3,13 +3,14 @@
 function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const {starter, withUpgrades, planningItems, placementArea, placementProblem, movePlacement, constructionCost, partitionAxis, resizePartition,
     upgrades: capacityUpgrades, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges,
-    cafeLayouts, restaurantLayouts, accessDoorAtEdge, accessDoorSpecs, accessDoorGaps, wallSpanSections} = airportLayouts;
+    cafeLayouts, restaurantLayouts, accessDoorAtEdge, accessDoorWidths, accessDoorGaps, wallSpanSections} = airportLayouts;
   const {Mesh} = world;
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
   const keep = control("keep"), securityWarning = control("security-warning");
   const resizeHandles = [...panel.querySelectorAll(".planner-resize")];
   const expand = control("expand"), shrink = control("shrink"), addWing = control("add-wing");
+  const doorWidth = control("door-width");
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
   const structure = control("structure"), finishes = control("finishes");
   let material = "oak";
@@ -27,6 +28,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   let activeIds;
   let category = "terminal", demolish, future, draftCost, selectionPoint;
   const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
+  const metres = new Intl.NumberFormat("en-US", {maximumFractionDigits: 2});
   const gridOriginX = starter.checkIn.banks[0].x;
   const gridStepX = .6, gridStepZ = .5;
   const {floor} = starter.terminal;
@@ -479,15 +481,26 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     tip.hidden = pin.hidden = true;
     inspector.hidden = !selected || busy || !tray.hidden;
     control("selection").textContent = selected?.label ?? "";
-    const exterior = selected?.type === "wall", redraw = selected?.type === "partition";
+    const exterior = selected?.type === "wall", redraw = selected?.type === "partition", accessDoor = selected?.type === "accessDoor";
     if (!wallTool?.resize && (inspector.hidden || !exterior && !redraw)) hideResizeHandles();
-    shrink.hidden = expand.hidden = addWing.hidden = !exterior || inspector.hidden;
+    doorWidth.hidden = !accessDoor || inspector.hidden;
+    if (!doorWidth.hidden) doorWidth.textContent = "Opening width " + metres.format(selected.openingWidth) + " m";
+    shrink.hidden = expand.hidden = (!exterior && !accessDoor) || inspector.hidden;
+    addWing.hidden = !exterior || inspector.hidden;
     if (!addWing.hidden) addWing.disabled = !selected.spans.some(([from, to]) => to - from >= 4);
     control("wing-actions").hidden = inspector.hidden || !selected?.wing || Boolean(draft.placements[selected.wing]?.wallResize);
     if (!expand.hidden) {
-      const step = selected.axis === "x" ? gridStepX : gridStepZ;
-      shrink.textContent = "− " + step + " m";
-      expand.textContent = "+ " + step + " m";
+      const step = accessDoor ? accessDoorWidths.step : selected.axis === "x" ? gridStepX : gridStepZ;
+      const narrower = accessDoor ? Math.min(step, selected.openingWidth - accessDoorWidths.min) : step;
+      const wider = accessDoor ? Math.min(step, accessDoorWidths.max - selected.openingWidth) : step;
+      shrink.disabled = narrower <= 1e-8;
+      expand.disabled = wider <= 1e-8;
+      shrink.textContent = shrink.disabled ? "Narrower" : "− " + metres.format(narrower) + " m";
+      expand.textContent = expand.disabled ? "Wider" : "+ " + metres.format(wider) + " m";
+      shrink.title = accessDoor ? "Narrow opening" : "Shrink terminal by one step";
+      expand.title = accessDoor ? "Widen opening" : "Expand terminal by one step";
+      shrink.setAttribute("aria-label", shrink.title);
+      expand.setAttribute("aria-label", expand.title);
     }
     moveButton.querySelector("span").textContent = moveButton.title = exterior ? "Resize" : redraw ? "Redraw" : "Move";
     moveButton.querySelector("use").setAttribute("href", redraw ? "#tool-edit" : "#tool-move");
@@ -685,9 +698,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (edge.parts.some(part => part.id === selected.edgeId) && Math.abs(position[axis] - selected[axis]) < .25) {
       return {x: selected.x, z: selected.z, edgeId: selected.edgeId};
     }
-    const half = accessDoorSpecs[selected.id].width / 2 + .15;
+    const half = selected.openingWidth / 2 + .15;
     const along = to - from < 2 * half ? (from + to) / 2 : snap(position[axis], 0, .5, from + half, to - half);
-    return accessDoorAtEdge(edge, along);
+    return {...accessDoorAtEdge(edge, along), width: selected.openingWidth};
   }
 
   function previewAccessDoor(position) {
@@ -1073,13 +1086,24 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       else commit(candidate, selectedId, orientationHints.partition);
     });
   }
-  function nudgeWall(direction) {
+  function nudgeWidth(direction) {
+    if (selected.type === "accessDoor") {
+      const {x, z, edgeId, openingWidth} = selected;
+      const {min, max, step} = accessDoorWidths;
+      const width = Math.max(min, Math.min(max, Number((openingWidth + direction * step).toFixed(2))));
+      if (width === openingWidth) return;
+      const candidate = candidateAt({x, z, edgeId, width});
+      const issue = draftProblem(candidate.layout);
+      if (issue) setMessage(issue, true);
+      else commit(candidate);
+      return;
+    }
     const sign = selected.turn < 2 ? -1 : 1;
     const step = selected.axis === "x" ? gridStepX : gridStepZ;
     finishResize(wallCandidate(selected[selected.axis] + sign * direction * step));
   }
-  shrink.addEventListener("click", () => nudgeWall(-1));
-  expand.addEventListener("click", () => nudgeWall(1));
+  shrink.addEventListener("click", () => nudgeWidth(-1));
+  expand.addEventListener("click", () => nudgeWidth(1));
 
   function wallPoint(point) {
     const {x, z} = projectPoint(point);

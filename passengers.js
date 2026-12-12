@@ -5,7 +5,7 @@ function createPassengerFlow(airport) {
   const {queueRows, queueSpacing, bridgePath, boardingPath, boardingExit, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, entrance, airsideExit,
     concourseLeft, concourseRight, restroomStalls, corridorZ, security: securityLayout} = terminalPaths;
   const pace = 4.1;
-  const {deskExit, screeningApproach, screeningExit, stationPoint, accessDoorPoint, accessRampLength, accessApproachLength} = airportLayouts;
+  const {deskExit, screeningApproach, screeningExit, stationPoint, accessDoorPoint, accessApproachLength} = airportLayouts;
   const cafeCorridorZ = 17.7;
   const boardingSpacing = .64;
   const preboardingLeadTime = 34;
@@ -18,19 +18,18 @@ function createPassengerFlow(airport) {
   const deplaneInterval = .32;
   const departureWaitingZones = new Set(["concourse", "cafe", "sharedSeats", "otherGate", "gate"]);
   const point = (x, z) => [x, floor, z];
-  const {route: routeAroundWall, routesFrom, open} = terminalPaths.walkingMap;
-  const doorPoint = (door, along = 0, outside = 0, height = floor) => {
+  const {route: routeAroundWall, routesFrom, contains, open} = terminalPaths.walkingMap;
+  const doorPoint = (door, along = 0, outside = 0) => {
     const {x, z} = accessDoorPoint(door, along, outside);
-    return [x, height, z];
+    return point(x, z);
   };
   const entranceLanes = terminalPaths.walkingMap.entranceLanes();
   const entranceRoute = entranceLanes[0] && routesFrom(entranceLanes[0]);
   const entranceSpots = makeEntranceSpots();
-  const arrivalExitPath = [doorPoint(airsideExit), doorPoint(airsideExit, 0, accessRampLength, .04),
-    doorPoint(airsideExit, 0, accessApproachLength, .04)];
+  const arrivalExitPath = [doorPoint(airsideExit), doorPoint(airsideExit, 0, accessApproachLength)];
 
   function entranceApproach(threshold, distance) {
-    const outside = doorPoint(entrance, 0, distance, .04);
+    const outside = doorPoint(entrance, 0, distance);
     outside[0] += threshold[0] - entrance.x;
     outside[2] += threshold[2] - entrance.z;
     return outside;
@@ -810,7 +809,7 @@ function createPassengerFlow(airport) {
     const spot = reserve(person, flow.entranceSpots, 7);
     if (!spot) return false;
     const threshold = nearestEntrance(spot.position);
-    person.position = entranceApproach(threshold, accessRampLength);
+    person.position = entranceApproach(threshold, accessApproachLength);
     walk(person, [threshold, spot.position]);
     return true;
   }
@@ -838,8 +837,8 @@ function createPassengerFlow(airport) {
     const person = flow.entrance.shift() ?? nextPassenger(flights, now);
     if (!person) return false;
     const threshold = person.position ? nearestEntrance(person.position) : entranceLanes[flow.entrancesUsed++ % entranceLanes.length];
-    person.position ??= entranceApproach(threshold, accessRampLength);
-    const entry = person.position[1] < floor ? [threshold] : [];
+    person.position ??= entranceApproach(threshold, accessApproachLength);
+    const entry = contains(person.position) ? [] : [threshold];
     if (leaveSpot(person)) fillEntranceSpots(flow);
     person.zone = "checkIn";
     scheduleRestroomVisit(person, now, 18, 105);
@@ -853,8 +852,7 @@ function createPassengerFlow(airport) {
     const {zone, spot, route, position: [, , z]} = person;
     if (zone === "entrance" || zone === "checkIn" || zone === "landside" || (zone === "security" && z >= securityLayout.checkpointZ)) {
       const threshold = nearestEntrance(person.position);
-      return [...(person.position[1] >= floor ? [threshold] : []),
-        entranceApproach(threshold, accessRampLength), entranceApproach(threshold, accessApproachLength)];
+      return [...(contains(person.position) ? [threshold] : []), entranceApproach(threshold, accessApproachLength)];
     }
     const toExit = arrivalExitPath;
     if (person.cafeUntil !== undefined) return [...leaveCafePath(person), ...toExit];

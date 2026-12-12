@@ -1243,8 +1243,8 @@ test("passengers use a relocated wing entrance and side exit after saving the la
   let entered = false, exited = false;
   for (let tick = 1; tick <= 1200; tick++) {
     passengers.advance([departure, arrival], flow, tick / 10, .1, () => {}, () => { arrival.stage = "parked"; });
-    entered ||= departure.manifest.some(person => person.position?.[2] > entrance.z && person.position[1] < airport.floor);
-    exited ||= flow.arrivals.some(({person}) => person.position[0] > exit.x && person.position[1] < airport.floor);
+    entered ||= departure.manifest.some(person => person.position?.[2] > entrance.z && person.position[1] === airport.floor);
+    exited ||= flow.arrivals.some(({person}) => person.position[0] > exit.x && person.position[1] === airport.floor);
   }
   assert.ok(entered && exited);
   assert.ok(departure.manifest.every(person => person.zone === "boarded"));
@@ -1266,6 +1266,25 @@ test("moving access doors cannot strand passengers or open a route around screen
   wing["terminal-entrance"] = airportLayouts.accessDoorAtEdge(layout(wing).exterior.find(edge => edge.id === "wing-1-front"), 0);
   assert.match(placementProblem(layout({...wing, "partition-1": wall(-4, 31, 5, 31)})), /entrance to check-in/);
   assert.match(placementProblem(layout({...doors, "terminal-entrance": at("wall-west", 21)})), /without screening/);
+});
+
+test("entrance and exit widths survive moves, saves, and exterior wall resizing", () => {
+  const base = withUpgrades({});
+  const [entrance, exit] = base.accessDoors;
+  const wider = move({}, {}, entrance.id, {edgeId: entrance.edgeId, width: 18.6});
+  assert.equal(placementProblem(withUpgrades({}, {placements: wider})), "");
+  const narrow = move({}, wider, entrance.id, {width: 3.6});
+  const shifted = move({}, narrow, entrance.id, {...airportLayouts.accessDoorAtEdge(base.perimeter.find(wall => wall.id === "wall-front"), -2)});
+  const resized = move({}, shifted, exit.id, {edgeId: exit.edgeId, width: 2.25});
+  const expanded = move({}, resized, "wall-front", {z: 30.41});
+  const saved = readPlacements({}, expanded);
+  assert.ok(saved, placementProblem(withUpgrades({}, {placements: expanded})));
+  const layout = withUpgrades({}, {placements: saved});
+  assert.equal(layout.accessDoors[0].width, 3.6);
+  assert.equal(layout.accessDoors[0].x, -2);
+  assert.equal(layout.accessDoors[1].width, 2.25);
+  for (const door of layout.accessDoors) assert.equal(door.z, 30.41);
+  assert.match(placementProblem(withUpgrades({}, {placements: move({}, resized, exit.id, {width: 2.85})})), /arrivals exit clear/);
 });
 
 test("loose tables serve a reachable café or supply ordinary seats near a gate", () => {
