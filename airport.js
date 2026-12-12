@@ -654,6 +654,21 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       kiosk.box(x, floor + .81, z + .46, 3.15, .14, .61, "#e7d7b7");
       for (const dx of [-1.1, -.55, .65, 1.13]) kiosk.box(x + dx, floor + .95, z + .41, .25, .27, .26, "#d6a46c");
     }
+    for (const {x, z, endX, endZ, material} of layout.floors) {
+      const {color, seam} = airportLayouts.finishes[material];
+      const cx = (x + endX) / 2, cz = (z + endZ) / 2;
+      mesh.rect(cx, floor + .035, cz, endX - x, endZ - z, color);
+      const spacing = material === "oak" ? .32 : 1;
+      for (let i = z + spacing; i < endZ; i += spacing) mesh.rect(cx, floor + .037, i, endX - x, .022, seam);
+      if (material !== "oak") for (let i = x + 1; i < endX; i++) mesh.rect(i, floor + .037, cz, .022, endZ - z, seam);
+    }
+    for (const {id, x, z, turn} of layout.doors) {
+      const frame = orientedEquipment(id, x, z, turn);
+      frame.rect(0, floor + .05, 0, 1.6, .65, "#69bba7");
+      for (const side of [-1, 1]) frame.box(side * .8, floor, 0, .14, 1.3, .32, teal);
+      frame.box(0, floor + 1.24, 0, 1.74, .14, .32, teal);
+      frame.box(0, floor + 1.38, 0, .95, .04, .24, "#baffe3");
+    }
     const screens = new Set(layout.interiorWalls.filter(wall => wall.screen).map(wall => wall.id));
     for (const {id, x, z, endX, endZ} of layout.solidWalls) {
       const length = Math.hypot(endX - x, endZ - z);

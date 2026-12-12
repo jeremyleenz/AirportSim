@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=66">
+  <link rel="stylesheet" href="styles.css?v=67">
   <script defer src="renderer.js?v=5"></script>
-  <script defer src="layout.js?v=38"></script>
-  <script defer src="airport.js?v=56"></script>
+  <script defer src="layout.js?v=39"></script>
+  <script defer src="airport.js?v=57"></script>
   <script defer src="passengers.js?v=65"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=28"></script>
+  <script defer src="terminal-planner.js?v=29"></script>
   <script defer src="game.js?v=127"></script>
 </head>
 <body>
@@ -246,6 +246,18 @@
             <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
             <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
           </section>
+          <div id="planner-structure" role="group" aria-label="Walls and floors" hidden>
+            <button type="button" data-tool="wall">Wall</button>
+            <button type="button" data-tool="room">Room</button>
+            <button type="button" data-tool="door">Door</button>
+            <button type="button" data-tool="floor">Floor</button>
+          </div>
+          <div id="planner-finishes" role="group" aria-label="Floor finish" hidden>
+            <button type="button" data-finish="oak">Oak</button>
+            <button type="button" data-finish="tile">Tile</button>
+            <button type="button" data-finish="carpet">Carpet</button>
+            <button type="button" data-finish="lift">Lift</button>
+          </div>
           <p id="planner-feedback" role="status"></p>
           <div class="planner-selection-actions">
             <button type="button" id="planner-shrink" title="Shrink terminal by one step" hidden></button>

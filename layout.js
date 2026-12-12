@@ -127,6 +127,13 @@ const airportLayouts = (() => {
   };
   const cafeOrigin = {x: -25, z: 22.9};
   const planted = /^(plant|tree)-new-[1-9]\d{0,3}$/;
+  const doorId = /^door-[1-9]\d*$/;
+  const floorId = /^floor-[1-9]\d*$/;
+  const finishes = {
+    oak: {label: "Oak", color: "#c69868", seam: "#a67a51", price: 55},
+    tile: {label: "Tile", color: "#e3e5de", seam: "#b2bfba", price: 35},
+    carpet: {label: "Carpet", color: "#619795", seam: "#568886", price: 25}
+  };
   const drawn = /^partition-[1-9]\d{0,3}$/;
   const sceneryId = /^(plant|tree|light)-[a-z\d-]+$/;
   const fixedAirfield = {
@@ -539,8 +546,16 @@ const airportLayouts = (() => {
         .map(([id, position]) => ({id, ...position}))
     };
     const interiorWalls = partitions(layoutWithAssets);
-    const solidWalls = interiorWalls.flatMap(wall => wallSections(wall, layoutWithAssets.security));
-    return {...layoutWithAssets, interiorWalls, solidWalls, landscape: landscape(layoutWithAssets, assets)};
+    const doors = [], floors = [];
+    for (const [id, position] of Object.entries(placements)) {
+      if (position.removed) continue;
+      if (floorId.test(id)) floors.push({id, ...position});
+      if (!doorId.test(id)) continue;
+      const wall = interiorWalls.find(w => w.id === position.wallId);
+      if (wall) doors.push({id, ...doorPosition(wall, position.fraction)});
+    }
+    const solidWalls = interiorWalls.flatMap(wall => wallSections(wall, layoutWithAssets.security, doors));
+    return {...layoutWithAssets, interiorWalls, solidWalls, doors, floors, landscape: landscape(layoutWithAssets, assets)};
   }
 
   // The initial room dividers are editable segments, just like player-built walls.
@@ -583,11 +598,76 @@ const airportLayouts = (() => {
     return [...segments, ...drawnWalls.map(wall => ({...wall, label: "Drawn wall", custom: true}))];
   }
 
+  // Store doors relative to their parent so a redraw, turn or resize keeps the opening attached.
+  function doorPosition(wall, fraction) {
+    const {x, z, endX, endZ} = wall;
+    return {wallId: wall.id, fraction, x: x + fraction * (endX - x), z: z + fraction * (endZ - z), turn: x === endX ? 1 : 0};
+  }
+
+  function nearestDoor(layout, point) {
+    let best, distance = 1.5;
+    for (const wall of layout.interiorWalls) {
+      const dx = wall.endX - wall.x, dz = wall.endZ - wall.z;
+      const length = Math.hypot(dx, dz);
+      if (length < 2) continue;
+      const along = ((point.x - wall.x) * dx + (point.z - wall.z) * dz) / length;
+      const door = doorPosition(wall, Math.max(1, Math.min(length - 1, Math.round(along * 2) / 2)) / length);
+      const d = Math.hypot(door.x - point.x, door.z - point.z);
+      if (d < distance) { best = door; distance = d; }
+    }
+    return best;
+  }
+
+  function drawRoom(layout, start, end, material) {
+    const x = Math.min(start.x, end.x), z = Math.min(start.z, end.z);
+    const endX = Math.max(start.x, end.x), endZ = Math.max(start.z, end.z);
+    const {terminal, baggageClaim} = layout;
+    if (x < terminal.left || endX > baggageClaim.outerX || z < terminal.back || endZ > terminal.front)
+      return {issue: "Choose both corners inside the terminal."};
+    const min = material ? .5 : 2;
+    if (endX - x < min || endZ - z < min) return {issue: "Choose corners at least " + min + " m apart on each axis."};
+    const placements = {...layout.placements};
+    function add(prefix, position) {
+      let i = 1;
+      while (placements[prefix + i]) i++;
+      placements[prefix + i] = position;
+    }
+    if (material) {
+      for (const patch of layout.floors) {
+        if (x >= patch.endX || endX <= patch.x || z >= patch.endZ || endZ <= patch.z) continue;
+        if (x > patch.x || z > patch.z || endX < patch.endX || endZ < patch.endZ)
+          return {issue: "Cover the whole finish or lift it first."};
+        delete placements[patch.id];
+      }
+      add("floor-", {x, z, endX, endZ, material});
+    } else {
+      // Reuse shared sides of adjacent rooms and the existing terminal shell.
+      function side(horizontal, fixed, from, to) {
+        const same = layout.interiorWalls.filter(wall => horizontal ? wall.z === fixed && wall.endZ === fixed
+          : wall.x === fixed && wall.endX === fixed);
+        const spans = same.map(wall => (horizontal ? [wall.x, wall.endX] : [wall.z, wall.endZ]).sort((a,b) => a-b));
+        for (const [low, high] of spans.sort((a,b) => a[0]-b[0]).concat([[to,to]])) {
+          if (low > from) add("partition-", horizontal ? {x: from, z: fixed, endX: Math.min(to, low), endZ: fixed}
+            : {x: fixed, z: from, endX: fixed, endZ: Math.min(to, low)});
+          from = Math.max(from, high);
+          if (from >= to) break;
+        }
+      }
+      for (const edge of [z, endZ]) if (edge !== terminal.back && edge !== terminal.front) side(true, edge, x, endX);
+      for (const edge of [x, endX]) if (edge !== terminal.left && edge !== baggageClaim.outerX) side(false, edge, z, endZ);
+      if (Object.keys(placements).length === Object.keys(layout.placements).length) return {issue: "These walls are already in place."};
+    }
+    return {placements};
+  }
+
   // Use the same openings for rendering, placement checks and walking routes.
-  function wallSections(wall, security) {
+  function wallSections(wall, security, doors) {
     const {id, x, z, endX, endZ, custom} = wall;
     const horizontal = z === endZ;
-    const gaps = [];
+    const gaps = doors.filter(door => door.wallId === id).map(door => {
+      const along = horizontal ? door.x : door.z;
+      return [along - .8, along + .8];
+    });
     for (const lane of security.banks) {
       const along = horizontal ? lane.x : lane.z;
       const across = horizontal ? lane.z - z : lane.x - x;
@@ -689,6 +769,7 @@ const airportLayouts = (() => {
         const size = type === "light" ? .7 : scale * 1.25;
         return {...item(id, type, label, x, z, size, size), ground: type !== "plant", turn, rotations: 4};
       }),
+      ...layout.doors.map(({id, x, z, turn}) => rotated(item(id, "door", "Door", x, z, 1.8, .6), turn)),
       ...layout.interiorWalls.map(({id, label, x, z, endX, endZ, screen, custom}) => ({screen, custom, ...item(id, "partition", label, (x + endX) / 2, (z + endZ) / 2,
         Math.max(.36, Math.abs(endX - x)), Math.max(.36, Math.abs(endZ - z))), rotations: 4, start: {x, z}, end: {x: endX, z: endZ}}))
     ];
@@ -753,6 +834,9 @@ const airportLayouts = (() => {
       position = {x: x - dx, z: z - dz, endX: x + dx, endZ: z + dz};
     }
     const result = {...layout.placements, [item.id]: {...layout.placements[item.id], ...position}};
+    if (item.type === "partition" && position.removed) {
+      for (const door of layout.doors) if (door.wallId === item.id) delete result[door.id];
+    }
     // Preset assets derive their positions from the shell. Translate explicit placements
     // by the same amount, preserving the player's offsets and the applied layout.
     if (item.type === "wall") {
@@ -1100,6 +1184,21 @@ const airportLayouts = (() => {
       }
     }
     const dividers = items.filter(item => item.start);
+    for (const patch of layout.floors) {
+      if (!(patch.x < patch.endX && patch.z < patch.endZ && patch.x >= terminal.left && patch.z >= terminal.back &&
+          patch.endX <= layout.baggageClaim.outerX && patch.endZ <= terminal.front && Object.hasOwn(finishes, patch.material)))
+        return "Keep flooring inside the terminal. Lift the finish before shrinking this edge.";
+    }
+    for (const door of items.filter(item => item.type === "door")) {
+      const parent = layout.doors.find(d => d.id === door.id).wallId;
+      const wall = dividers.find(item => item.id === parent);
+      if (Math.hypot(door.x - wall.start.x, door.z - wall.start.z) < .999 ||
+          Math.hypot(door.x - wall.end.x, door.z - wall.end.z) < .999) return "Leave 1 m from the door centre to each wall end.";
+      const opening = {...door, width: 1.8, depth: 1.8};
+      const blocked = [...dividers, ...sorted, ...furniture, ...gates, ...items.filter(item => item.type === "door")]
+        .some(item => item !== door && item !== wall && overlaps(opening, item, .05));
+      if (blocked) return "Keep both sides of the door clear of walls, queues and equipment.";
+    }
     const doors = [{x: layout.baggageClaim.exitX, z: terminal.front, width: 1.5, depth: 1.6, offsetX: 0, offsetZ: 0}];
     for (const item of [...furniture, ...sorted, ...gates, ...dividers]) {
       if (placed(item) && doors.some(door => overlaps(item, door, .1))) return "Leave the arrivals exit clear.";
@@ -1143,7 +1242,7 @@ const airportLayouts = (() => {
     if (Object.hasOwn(saved, "extra-restrooms")) [0, 1].forEach(index => ids.add(stallId("extra-restrooms", index)));
     const placements = {};
     for (const [id, position] of Object.entries(saved)) {
-      if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id)) continue;
+      if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
       if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
       placements[id] = {x: position.x, z: position.z};
       if (id === "A03" && position.standalone === true) placements[id].standalone = true;
@@ -1155,7 +1254,16 @@ const airportLayouts = (() => {
       // Before gates could change walls, only the desk rotated on the original apron.
       if (/^A0[1-3]$/.test(id) && position.z === starter.airfield.standZ && position.turn) placements[id].turn = 0;
       if (Object.hasOwn(id === "cafe" ? cafeLayouts : gateLayoutsForSeats, position.seating)) placements[id].seating = position.seating;
-      if (drawn.test(id) || (dividerId.test(id) && position.endX !== undefined)) {
+      if (doorId.test(id)) {
+        if (typeof position.wallId !== "string" || !(position.fraction > 0 && position.fraction < 1) ||
+            !Number.isFinite(position.fraction)) return undefined;
+        Object.assign(placements[id], {wallId: position.wallId, fraction: position.fraction});
+      }
+      if (floorId.test(id)) {
+        if (!Object.hasOwn(finishes, position.material)) return undefined;
+        placements[id].material = position.material;
+      }
+      if (floorId.test(id) || drawn.test(id) || (dividerId.test(id) && position.endX !== undefined)) {
         if (id === "wall-screening" && Number.isFinite(position.baseZ)) placements[id].baseZ = position.baseZ;
         if (!Number.isFinite(position.endX) || !Number.isFinite(position.endZ)) return undefined;
         placements[id].endX = position.endX;
@@ -1286,7 +1394,12 @@ const airportLayouts = (() => {
           (["road", "taxi-link-west", "taxi-link-east"].includes(id) && Math.abs(draft.placements[id].x - previous.x) > 1e-8));
       return cost + (moved ? rates[id] ?? 2500 : 0);
     }, 0);
-    return Math.round(expansion + purchases + amenities + landscaping + partitions + structural);
+    const doors = draft.layout.doors.filter(door => !applied.layout.doors.some(old => old.id === door.id)).length * 900;
+    const floors = draft.layout.floors.reduce((sum, patch) => {
+      if (applied.layout.floors.some(old => ["x", "z", "endX", "endZ", "material"].every(key => old[key] === patch[key]))) return sum;
+      return sum + (patch.endX - patch.x) * (patch.endZ - patch.z) * finishes[patch.material].price;
+    }, 0);
+    return Math.round(doors + floors + expansion + purchases + amenities + landscaping + partitions + structural);
   }
 
   function deskExit(x, z, width, walkingAisle = corridorZ) {
@@ -1304,7 +1417,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

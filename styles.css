@@ -656,3 +656,9 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 .planner-selection-actions.can-copy #planner-rotate { grid-column: 2; grid-row: 1; }
 .planner-selection-actions.can-copy #planner-cancel-placement { grid-column: 3 / 5; }
 .planner-selection-actions.can-copy button { gap: 4px; }
+
+#planner-structure, #planner-finishes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#planner-structure button, #planner-finishes button { padding-inline: 3px; font-size: .88rem; }
+#planner-finishes button:not([data-finish="lift"])::before {
+  content: ""; background: var(--finish); width: 12px; height: 14px; border-radius: 3px; border: 1px solid #19343255;
+}

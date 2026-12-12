@@ -679,3 +679,34 @@ test("a custom checkpoint can use multiple lanes or a side wall and must lead to
   assert.match(placementProblem(withUpgrades({}, {placements}), {onBypass: route => path = route}), /without screening/);
   assert.ok(path[0][0] > 8);
 });
+
+test("rooms reuse shared walls, charge only new work and save the floor and walkable doorway", () => {
+  const base = plan({}, {"wall-west": {x: -50, z: 18}});
+  const a = {x: -49, z: 15}, b = {x: -40, z: 21};
+  const room = plan({}, airportLayouts.drawRoom(base.layout, a, b).placements);
+  const adjacent = plan({}, airportLayouts.drawRoom(room.layout, b, {x: -49, z: 25}).placements);
+  assert.equal(adjacent.layout.drawnWalls.length, 7);
+  const inside = [-44, .78, 18], outside = [-39, .78, 18];
+  assert.equal(airportLayouts.walkingMap(room.layout).route(inside, outside).length, 0);
+  const door = airportLayouts.nearestDoor(room.layout, {x: -40.1, z: 18});
+  const finished = plan({}, {...airportLayouts.drawRoom(room.layout, b, a, "oak").placements, "door-1": door});
+  assert.equal(placementProblem(finished.layout), "");
+  assert.equal(airportLayouts.walkingMap(finished.layout).route(inside, outside).length, 1);
+  assert.equal(constructionCost(base, finished), 180 * 30 + 900 + 55 * 54);
+  const restored = plan({}, readPlacements({}, finished.placements));
+  assert.equal(restored.layout.floors[0].material, "oak");
+  assert.equal(restored.layout.doors[0].wallId, door.wallId);
+  assert.equal(constructionCost(finished, restored), 0);
+  assert.ok(createAirport(restored.layout).terminalScene().some(m => m.stationId === "door-1"));
+  const wall = planningItems(restored.layout).find(item => item.id === door.wallId);
+  const moved = movePlacement(restored.layout, wall, {x: -41, z: 15, endX: -41, endZ: 21});
+  assert.equal(plan({}, moved).layout.doors[0].x, -41);
+  assert.ok(!movePlacement(restored.layout, wall, {...moved[door.wallId], removed: true})["door-1"]);
+});
+
+test("a door through the checkpoint still requires screening", () => {
+  const door = airportLayouts.nearestDoor(withUpgrades({}), {x: -11, z: 20.7});
+  const layout = plan({}, {"door-1": door}).layout;
+  assert.equal(placementProblem(layout, {draft: true}), "");
+  assert.match(placementProblem(layout), /without screening/);
+});
