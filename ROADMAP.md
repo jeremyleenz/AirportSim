@@ -44,7 +44,7 @@ Prioritise the terminal builder before expanding outdoor construction. Players s
 
 ### Available in the layout planner
 
-Between shifts, players select equipment directly on the 3D map. The inspector offers moving, rotation, and removal where the installed equipment supports it. The landing footprint snaps to the invisible grid. A quarter-turn rotates each check-in desk, security lane or boarding desk together with its queue. The checked-bag belt reconnects under the floor, screening exits align with wall openings and gate queues lead back to their jet bridges. Cafés, carousels, claim seating, restroom stalls and drawn partitions also turn in 90° steps.
+Between shifts, players select equipment directly on the 3D map. A second click picks up the selected item. Dragging anywhere pans the map. The action bar keeps Rotate in place for repeated turns. The landing footprint snaps to the invisible grid. A quarter-turn rotates each check-in desk or security lane together with its queue. Gates snap to any exterior wall. The desk, queue, seating, bridge and aircraft stand turn together, and aircraft and baggage tugs follow the new routes. The checked-bag belt reconnects under the floor, screening exits align with wall openings and gate queues lead back to their jet bridges. Cafés, carousels, claim seating, restroom stalls and drawn partitions also turn in 90° steps.
 
 Clear interior removes the interior in one undoable step and keeps gates with parked aircraft. The Build catalogue shows 3D previews and prices. Players can restore starter equipment for free, buy additional desks, lanes, carousels and amenities, and place them anywhere they fit on the terminal floor. Gates offer standard, compact, and open waiting layouts. Players can reposition the runway, main taxiway and both runway links, along with the ATC tower, access road, car park, trees, lights, and planters. Additional terminals and runways are later expansions.
 
@@ -58,7 +58,7 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 
 ### Next steps in priority order
 
-1. **Terminal building fundamentals.** Add duplication. Refine selection, movement, rotation, deletion and invisible grid snapping on desktop and touch. Make it easy to pan across a busy terminal without picking up equipment by accident.
+1. **Terminal building fundamentals.** Add duplication. Refine selection, movement, rotation, deletion and invisible grid snapping on desktop and touch.
 2. **Rooms and walls.** Let players draw rooms, place doors and choose flooring. Preview the full footprint and cost of a terminal expansion before applying it.
 3. **Passenger flow.** Show queue space, accessible routes, congestion and blocked paths while building. Highlight where a passenger would get stuck and show how an edit changes the route.
 4. **Furniture and decoration.** Allow individual seats to be placed independently of gates. Extend the current stall, kiosk and plant tools with more toilet fixtures, shops, signs and decorations. Show which items passengers can reach.

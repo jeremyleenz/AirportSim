@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=61">
-  <script defer src="renderer.js?v=4"></script>
-  <script defer src="layout.js?v=31"></script>
-  <script defer src="airport.js?v=51"></script>
-  <script defer src="passengers.js?v=61"></script>
-  <script defer src="baggage.js?v=26"></script>
-  <script defer src="terminal-planner.js?v=19"></script>
-  <script defer src="game.js?v=120"></script>
+  <link rel="stylesheet" href="styles.css?v=62">
+  <script defer src="renderer.js?v=5"></script>
+  <script defer src="layout.js?v=35"></script>
+  <script defer src="airport.js?v=54"></script>
+  <script defer src="passengers.js?v=64"></script>
+  <script defer src="baggage.js?v=27"></script>
+  <script defer src="terminal-planner.js?v=24"></script>
+  <script defer src="game.js?v=125"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -236,22 +236,21 @@
       <p id="planner-funds" role="status" hidden></p>
       <div id="planner-tip" hidden></div>
       <div id="planner-pin" hidden></div>
-      <section id="planner-inspector" aria-labelledby="planner-selection" hidden>
-        <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
-        <div class="planner-selection-actions">
-          <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
-          <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
-          <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
-        </div>
-        <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
-      </section>
       <div class="planner-bottom">
         <div class="planner-message">
+          <section id="planner-inspector" aria-labelledby="planner-selection" hidden>
+            <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
+            <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
+          </section>
           <p id="planner-feedback" role="status"></p>
-          <button type="button" id="planner-clear" title="Clear the interior draft except occupied gates. Undo restores it." hidden>Clear interior</button>
-          <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
-          <button type="button" id="planner-turn" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
-          <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
+          <div class="planner-selection-actions">
+            <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
+            <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
+            <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+            <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
+            <button type="button" id="planner-clear" title="Clear the interior draft except occupied gates. Undo restores it." hidden>Clear interior</button>
+            <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
+          </div>
         </div>
         <section id="planner-tray" aria-label="Build catalogue" hidden>
           <div class="planner-row">

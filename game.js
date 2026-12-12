@@ -439,7 +439,7 @@
     label.append(count);
     return count;
   }
-  function makeMapPin({x, name}, gate) {
+  function makeMapPin({desk, name}, gate) {
     const button = document.createElement("button");
     button.className = "map-gate";
     button.type = "button";
@@ -454,7 +454,7 @@
       selectFromMap(flight?.id || arrival?.id || "gate-" + gate, flight ? null : gate);
     });
     if (renderer) $("#map-labels").append(button);
-    return {element: button, x: x + 2.9, y: 2.85, z: airport.terminalPaths.terminalBackZ - .25, count, late};
+    return {element: button, x: desk.x, y: 3.15, z: desk.z, count, late};
   }
   let mapPins = gates.map(makeMapPin);
   function buildMapSigns() {
@@ -1436,16 +1436,33 @@
     });
   }
 
+  // Clip the corners so aircraft turn at junctions and stay straight on long taxi lanes.
+  function perimeterRoute(points, startAngle, endAngle, pushback = false) {
+    const route = [[...points[0], startAngle]];
+    for (let i = 1; i < points.length; i++) {
+      const [x, z] = points[i - 1], [nextX, nextZ] = points[i];
+      const dx = nextX - x, dz = nextZ - z, length = Math.hypot(dx, dz);
+      if (!length) continue;
+      const reversing = pushback && i === 1;
+      const angle = reversing ? startAngle : Math.atan2(dx, dz);
+      const inset = Math.min(4 / length, .35);
+      if (!reversing) route.push([x + dx * inset, z + dz * inset, angle]);
+      if (i === points.length - 1) route.push([nextX, nextZ, endAngle]);
+      else route.push([nextX - dx * inset, nextZ - dz * inset, angle, reversing ? pushbackSpeed : taxiSpeed]);
+    }
+    return route;
+  }
+
   let outboundRoutes = gates.map(outboundRoute);
-  function outboundRoute({x, z}) {
+  function outboundRoute({x, z, angle, taxiPath}) {
     const {runwayZ, taxiwayZ, westLinkX} = airport;
     const halfTurn = Math.PI / 2;
-    const path = timedTaxiPath([
-      [x, z, 0], [x, -15, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
-      [westLinkX + 5.3, taxiwayZ, -halfTurn], [westLinkX, taxiwayZ - 2.3, -2.3],
-      [westLinkX, runwayZ + 3.8, Math.PI], [westLinkX + 4.6, runwayZ, halfTurn]
-    ]);
-    const pushbackEnd = path[2][0];
+    const apron = taxiPath.length
+      ? perimeterRoute([...taxiPath, [westLinkX, taxiwayZ], [westLinkX, runwayZ + 3.8]], angle, Math.PI, true)
+      : [[x, z, 0], [x, -15, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
+        [westLinkX + 5.3, taxiwayZ, -halfTurn], [westLinkX, taxiwayZ - 2.3, -2.3], [westLinkX, runwayZ + 3.8, Math.PI]];
+    const path = timedTaxiPath([...apron, [westLinkX + 4.6, runwayZ, halfTurn]]);
+    const pushbackEnd = path[taxiPath.length ? 1 : 2][0];
     const runwayEntry = path.at(-1)[0];
     const liftoff = runwayEntry + 6.72;
     const duration = liftoff + 2.4;
@@ -1457,13 +1474,13 @@
   }
 
   let inboundRoutes = gates.map(inboundRoute);
-  function inboundRoute({x, z}) {
+  function inboundRoute({x, z, angle, taxiPath}) {
     const {taxiwayZ} = airport;
-    const path = timedTaxiPath([
-      [holdingPosition.x, holdingPosition.z, holdingPosition.angle],
-      [x + 6, taxiwayZ, holdingPosition.angle], [x + 1.8, taxiwayZ + 2, -.77],
-      [x, -17, 0], [x, z, 0]
-    ]);
+    const start = [holdingPosition.x, holdingPosition.z];
+    const path = timedTaxiPath(taxiPath.length
+      ? perimeterRoute([start, ...taxiPath.slice().reverse()], holdingPosition.angle, angle)
+      : [[...start, holdingPosition.angle], [x + 6, taxiwayZ, holdingPosition.angle],
+        [x + 1.8, taxiwayZ + 2, -.77], [x, -17, 0], [x, z, 0]]);
     return {duration: path.at(-1)[0], path};
   }
 
@@ -1540,8 +1557,8 @@
     if (flight.stage === "holding" || flight.stage === "reserved") return holdingPosition;
     const movement = state.movements.get(flight);
     if (movement) return positionAlongPath(movement);
-    const {x, z} = gates[flight.gate];
-    return {x, z};
+    const {x, z, angle} = gates[flight.gate];
+    return {x, z, angle};
   }
 
   function startTaxi(movement) {
@@ -2375,7 +2392,7 @@
       }
     }
     const gate = gates[selectedGate()];
-    if (gate) moving.push({mesh: scene.highlight, x: gate.x, castShadow: false});
+    if (gate) moving.push({mesh: scene.highlight, x: gate.frame.x, z: gate.frame.z, angle: gate.angle, castShadow: false});
     const luggage = baggage.actors(state.luggage, scene.luggage, scene.baggageLoader, scene.baggageTrain, state.now);
     renderer.render([...scene.fixed, ...moving, ...people, ...luggage]);
     showAircraftSelection(selectedAircraft);
@@ -2575,12 +2592,12 @@
       return null;
     }
 
-    function pan(dx, dy) {
+    function pan(dx, dy, pointer) {
       const {view} = renderer;
       const range = Math.max(1.5, view.zoom * .55);
       view.x = Math.max(-view.width * range, Math.min(view.width * range, view.x + dx));
       view.y = Math.max(-view.height * range, Math.min(view.height * range, view.y + dy));
-      if (!plannerPanel.hidden) terminalPlanner.hover(null);
+      if (!plannerPanel.hidden) terminalPlanner.pan(pointer);
       requestDraw = true;
     }
 
@@ -2594,11 +2611,6 @@
       const panOnly = event.button === 1 && !plannerPanel.hidden;
       if ((!panOnly && event.button !== 0) || pointers.size >= 2 ||
         (pointers.size && (!touch || !pointers.values().next().value.touch))) return;
-      const previous = pointers.values().next().value;
-      if (!plannerPanel.hidden && previous?.draggingStation) {
-        terminalPlanner.cancelPlacement();
-        previous.draggingStation = false;
-      }
       const point = {...mapPoint(event), touch};
       pointers.set(event.pointerId, point);
       tapOrigin = !panOnly && pointers.size === 1 ? {...point,
@@ -2627,22 +2639,16 @@
         pan(dx / 2, dy / 2);
       } else {
         if (tapOrigin && Math.hypot(dx, dy) < dragThreshold) return;
-        if (tapOrigin && !plannerPanel.hidden) point.draggingStation = terminalPlanner.pickUp(tapOrigin, point.touch);
+        // A drag always pans, even over equipment or during placement.
         tapOrigin = null;
-        if (point.draggingStation) terminalPlanner.hover(next);
-        else pan(dx, dy);
+        pan(dx, dy, next);
       }
       Object.assign(point, next);
     });
     canvas.addEventListener("pointerup", event => {
-      const pointer = pointers.get(event.pointerId);
       if (!pointers.delete(event.pointerId)) return;
       const origin = tapOrigin;
       tapOrigin = null;
-      if (pointer.draggingStation) {
-        if (!plannerPanel.hidden) terminalPlanner.drop(mapPoint(event));
-        return;
-      }
       if (!origin) return;
       const point = mapPoint(event);
       if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold) return;
@@ -2654,13 +2660,12 @@
       if (state.flights.some(flight => flight.id === flightId)) selectFromMap(flightId);
     });
     function cancelPointer(event) {
-      if (!plannerPanel.hidden && pointers.get(event.pointerId)?.draggingStation) terminalPlanner.cancelPlacement();
       if (pointers.delete(event.pointerId)) tapOrigin = null;
     }
     canvas.addEventListener("pointercancel", cancelPointer);
     canvas.addEventListener("lostpointercapture", cancelPointer);
-    canvas.addEventListener("pointerleave", () => {
-      if (!plannerPanel.hidden) terminalPlanner.hover(null);
+    canvas.addEventListener("pointerleave", event => {
+      if (!plannerPanel.hidden) terminalPlanner.clearHover(event.pointerType === "touch");
       canvas.removeAttribute("data-aircraft-hover");
     });
   }

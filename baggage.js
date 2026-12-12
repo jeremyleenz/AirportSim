@@ -23,11 +23,24 @@ function createBaggage(airport, carouselCreditGrace) {
     const dx = hatch[0] - foot[0], dz = hatch[2] - foot[2];
     return {transfer, foot, hatch, dx, dz, angle: Math.atan2(dx, dz), length: Math.hypot(dx, dz)};
   });
-  const tugRoutes = loaderRoutes.map(({transfer, foot}) => {
+  const tugRoutes = loaderRoutes.map(({transfer, foot}, index) => {
     const [sortingX, , returnZ] = transfer;
     const z = returnZ - 1.25;
     const x = foot[0] - 1.05;
     const depot = [sortingX - 2.7, 0, z];
+    const gate = airport.gates[index];
+    if (gate.turn) {
+      // Wrap around the building instead of taking the tug through the terminal.
+      const {buildingLeft, buildingRight, terminalFrontZ} = airport.terminalPaths;
+      const lane = gate.taxiPath.at(-1)[0] < buildingLeft ? buildingLeft - 3 : buildingRight + 3;
+      const approach = [depot, [lane, 0, z]];
+      if (gate.turn === 2) approach.push([lane, 0, terminalFrontZ + 3], [x, 0, terminalFrontZ + 3]);
+      else approach.push([lane, 0, foot[2]]);
+      const route = timedPath([...approach, [x, 0, foot[2]], ...approach.slice().reverse()], 0, tugSpeed);
+      route.arrival = route[approach.length].time;
+      route.depotTime = route.at(-1).time;
+      return route;
+    }
     return timedPath([depot, [x, 0, z], [x - 2.1, 0, z], [x - 3.25, 0, z + .68],
       [x - 2.1, 0, returnZ], [sortingX + 1.1, 0, returnZ], [sortingX + 2, 0, z + .75],
       [sortingX + 1.9, 0, z], depot], 0, tugSpeed);
@@ -160,7 +173,7 @@ function createBaggage(airport, carouselCreditGrace) {
 
     const {gate} = first.flight;
     const route = tugRoutes[gate];
-    const arrival = route[1].time;
+    const arrival = route.arrival ?? route[1].time;
     const {foot, hatch} = loaderRoutes[gate];
     const crews = [0, 1].map(index => ({trailer: trailerPose(route, arrival, index), transfers: [], freeAt: now + arrival + .2}));
     let nextBeltAt = now + arrival;
@@ -188,7 +201,7 @@ function createBaggage(airport, carouselCreditGrace) {
   function collect(animation, flight, bags, now) {
     const {gate} = flight;
     const route = tugRoutes[gate];
-    const arrival = route[1].time;
+    const arrival = route.arrival ?? route[1].time;
     const {transfer, foot, hatch} = loaderRoutes[gate];
     const crews = [[], []];
     bags.forEach((bag, index) => {
@@ -211,7 +224,7 @@ function createBaggage(airport, carouselCreditGrace) {
       trackCarry(handler, pickup, placement, stowed.time);
     });
     const returnAt = Math.max(...bags.map(bag => bag.loadPath.at(-1).time)) + .35;
-    const depotTime = route[5].time;
+    const depotTime = route.depotTime ?? route[5].time;
     const depotAt = returnAt + depotTime - arrival;
     let leaveDepotAt = depotAt;
     // Unload the top of each stack before moving the cases underneath it.

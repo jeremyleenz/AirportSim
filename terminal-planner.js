@@ -10,7 +10,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
   const moveButton = control("move"), rotateButton = control("rotate"), removeButton = control("remove");
   const tray = control("tray"), buildButton = control("build"), categories = control("categories");
-  const tip = control("tip"), pin = control("pin"), redo = control("redo"), turnButton = control("turn");
+  const tip = control("tip"), pin = control("pin"), redo = control("redo");
   const discard = control("discard"), terminalButton = document.getElementById("planner-terminal");
   let category = "terminal", demolish, future, draftCost, selectionPoint;
   const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
@@ -20,7 +20,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const lift = .9;
   const protectedTypes = new Set(["wall", "runway", "taxiway", "taxiLink", "road", "parking", "tower"]);
   const orientationHints = {
-    gate: "Rotate the boarding desk and queue. The bridge stays connected.", wall: "Use Redraw to change the wall.",
+    gate: "Move to any exterior wall · Rotate to change sides", wall: "Use Redraw to change the wall.",
     partition: "Rotate this segment or redraw its endpoints.", road: "The access road runs along the terminal entrance.",
     taxiway: "The taxiway runs parallel to the runway.", taxiLink: "Links connect the taxiway to the runway.",
     runway: "The runway stays aligned with the taxiway."
@@ -101,6 +101,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
       if (!dropPreview.outside) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
+      if (dropPreview.standOutline) objects.push({mesh: dropPreview.standOutline, x, z, castShadow: false, guide: true});
       for (const model of grab.models) {
         objects.push({...model, stationId: undefined, x: (model.x ?? 0) + dx, y: (model.y ?? 0) + lift,
           z: (model.z ?? 0) + dz, guide: true});
@@ -115,7 +116,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     renderer.render(objects, focus);
     focus = undefined;
-    if (!inspector.hidden) positionInspector();
+    if (!inspector.hidden) positionPin();
   }
 
   function nextNumber(prefix) {
@@ -150,7 +151,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (model.stationId === id) return true;
     if (layout.placements[model.stationId]) return false;
     return id === "cafe" && model.stationId === "plant-cafe" ||
-      id.startsWith("claim-seats-") && model.stationId?.startsWith("plant-" + id + "-");
+      (id.startsWith("claim-seats-") || /^A0/.test(id)) && model.stationId?.startsWith("plant-" + id.toLowerCase() + "-");
   }
 
   function modelsFrom(plan, id) {
@@ -201,7 +202,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const width = Math.max(6, item.width + item.depth + (item.stand ? 22 : 1.6));
       preview.view.zoom = 141 / width;
       const level = item.ground ? .8 : item.type === "tree" ? 1.1 : floor + .75;
-      preview.render(models, [item.x + item.offsetX, level, item.z + (item.stand ? 10 : item.offsetZ)]);
+      const center = item.stand ? airportLayouts.localPoint(item, 0, 10) : {x: item.x + item.offsetX, z: item.z + item.offsetZ};
+      preview.render(models, [center.x, level, center.z]);
       const image = source.toDataURL("image/png");
       thumbnails.set(key, image);
       return image;
@@ -253,23 +255,16 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     });
   }
 
-  // Position the actions against the same point on the model as the camera moves.
-  function positionInspector() {
+  function positionPin() {
     const {x, z, offsetX, offsetZ, ground} = selected;
     const anchor = selectionPoint ?? {x: x + offsetX, z: z + offsetZ};
     const [px, py] = renderer.project(anchor.x, ground ? 0 : floor, anchor.z);
-    const {width, height} = renderer.view;
+    const {width} = renderer.view;
     const top = panel.querySelector("header").offsetHeight + 8;
     const bottom = panel.querySelector(".planner-bottom").offsetTop - 9;
     pin.hidden = px < 0 || px > width || py < top || py > bottom;
     pin.style.left = px + "px";
     pin.style.top = py + "px";
-    const w = inspector.offsetWidth, h = inspector.offsetHeight;
-    const left = width <= 650 ? (width - w) / 2 : Math.max(8, Math.min(width - w - 8, px - w / 2));
-    const above = py - h - 28;
-    const y = width <= 650 ? bottom - h : above >= top ? above : py + 24;
-    inspector.style.left = left + "px";
-    inspector.style.top = Math.max(top, Math.min(y, bottom - h)) + "px";
   }
 
   function showTip(point, message, invalid = false) {
@@ -321,13 +316,18 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const redraw = selected?.type === "wall" || selected?.type === "partition";
     moveButton.querySelector("span").textContent = moveButton.title = redraw ? "Redraw" : "Move";
     moveButton.querySelector("use").setAttribute("href", redraw ? "#tool-edit" : "#tool-move");
-    rotateButton.hidden = !selected?.rotations;
-    turnButton.hidden = !grab || !selected?.rotations;
-    removeButton.hidden = !selected || protectedItem(selected);
+    moveButton.hidden = inspector.hidden;
+    rotateButton.hidden = !selected?.rotations || (inspector.hidden && !grab);
+    // Reserve the same three action slots before and after the first turn.
+    removeButton.disabled = Boolean(selected && protectedItem(selected));
+    removeButton.hidden = inspector.hidden || (removeButton.disabled && !selected.rotations);
+    removeButton.title = removeButton.disabled ? selected.label + " must stay in the airport." : "Remove (Delete)";
     const isCafe = selected?.type === "cafeUnit";
     gateLayouts.hidden = (!isCafe && selected?.type !== "gate") || inspector.hidden;
-    keep.hidden = !grab?.plan || !!pending;
-    keep.disabled = !keep.hidden && Boolean(draftProblem(grab.plan.layout));
+    keep.hidden = !grab || !selected?.rotations || (!!pending && selected.type !== "gate");
+    keep.textContent = selected?.type === "gate" ? "Place gate" : "Keep position";
+    keep.title = selected?.type === "gate" ? "Place on this wall (Enter)" : "Confirm rotation at the original location (Enter)";
+    keep.disabled = !grab?.plan || Boolean(draftProblem(grab.plan.layout));
     for (const [id, pressed] of [["select", !busy && tray.hidden], ["build", !tray.hidden || !!pending],
       ["draw-wall", !!wallTool], ["demolish", demolish]]) {
       control(id).setAttribute("aria-pressed", String(pressed));
@@ -364,11 +364,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     control("budget").toggleAttribute("data-invalid", Boolean(shortfall));
     control("funds").hidden = !shortfall;
     control("funds").textContent = shortfall ? currency.format(shortfall) + " over budget. Undo or remove an item." : "";
-    const hint = grab?.plan ? "Choose a spot for " + selected.label.toLowerCase()
+    const hint = grab ? placementHint()
       : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · $180/m")
-      : grab ? (pending ? "Place " : "Move ") + selected.label.toLowerCase()
-      : demolish ? "Select items to remove" : selected ? orientationHints[selected.type] ?? ""
-      : tray.hidden ? "Select an item or drag it to move" : "";
+      : demolish ? "Select items to remove"
+      : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
+      : tray.hidden ? "Select an item · Drag anywhere to pan" : "";
     setMessage(message || (busy ? hint : issue || hint), rejected || Boolean(!message && !busy && issue));
     requestRender();
   }
@@ -408,10 +408,68 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     return plan(base.upgrades, movePlacement(base.layout, selected, position));
   }
 
-  function updatePointer(point) {
+  function placementHint() {
+    if (selected.type === "gate") return "Point at any exterior wall · Drag to pan";
+    return "Place " + selected.label.toLowerCase() + " · Drag to pan";
+  }
+
+  function gateTarget(point, turn) {
+    const layout = pending?.plan.layout ?? draft.layout;
+    const {terminal, baggageClaim: {outerX}} = layout;
+    const original = grab.original;
+    turn ??= airportLayouts.nearestGateEdge(layout, point);
+    const side = turn % 2;
+    const axis = side ? "z" : "x";
+    const shape = airportLayouts.gateFootprint({...original, turn, lounge: gateLounges[original.seating]});
+    const area = placementArea({...shape, type: "gate", turn}, layout);
+    const low = side ? area.back : area.left, high = side ? area.front : area.right;
+    const centre = (low + high) / 2;
+    // Remember the picked-up position when cycling back to the original wall.
+    const origin = original.turn % 2 === side ? original[axis] : centre;
+    let along = origin;
+    if (point) {
+      const offset = grab.anchor && turn === original.turn ? grab.anchor[axis] - original[axis]
+        : side ? shape.offsetZ : shape.offsetX;
+      along = point[axis] - offset;
+    }
+    return airportLayouts.gatePosition(terminal, outerX, turn,
+      snap(along, origin, side ? gridStepZ : gridStepX, low, high));
+  }
+
+  function previewGate({x, z, turn}) {
+    if (dropPreview?.turn === turn && dropPreview.x === x && dropPreview.z === z) return;
+    const original = grab.original;
+    const unchanged = !pending && turn === original.turn && x === original.x && z === original.z;
+    const candidate = unchanged ? draft : candidateAt({x, z, turn});
+    const item = planningItems(candidate.layout).find(item => item.id === selected.id);
+    const issue = draftProblem(candidate.layout);
+    const color = issue ? "#d0604d" : "#ffb74a";
+    // Reuse the meshes while sliding on the same wall. On a turn, refresh the apron and kerb too.
+    const airport = createAirport(candidate.layout);
+    if (grab.pose?.turn !== turn) {
+      const objects = airport.terminalScene({includeConnections: false});
+      grab.models = objects.filter(model => belongsTo(model, item.id, candidate.layout));
+      grab.background = objects.filter(model => !belongsTo(model, item.id, candidate.layout));
+      grab.pose = {x, z, turn};
+    }
+    sceneObjects = [...grab.background, ...airport.gateConnections()];
+    dropPreview = {x, z, turn, dx: x - grab.pose.x, dz: z - grab.pose.z, candidate, issue,
+      price: issue || previewPrice(candidate), outline: footprint(item, color), standOutline: footprint(item.stand, color)};
+    keep.disabled = !!issue;
+    setMessage(issue || placementHint(), !!issue);
+    requestRender();
+  }
+
+  function updatePointer(point, panning = false) {
     lastPointer = point;
     const {height, anchor, outlines} = grab;
-    const position = projectPoint(point, height), lifted = projectPoint(point, height + lift);
+    const position = projectPoint(point, height);
+    if (selected.type === "gate") {
+      previewGate(gateTarget(position));
+      if (!panning) showTip(point, dropPreview.price, !!dropPreview.issue);
+      return;
+    }
+    const lifted = projectPoint(point, height + lift);
     const targetX = pending ? position.x - selected.offsetX : selected.x + position.x - anchor.x;
     const targetZ = pending ? position.z - selected.offsetZ : selected.z + position.z - anchor.z;
     const pose = pending ? {dx: lifted.x - selected.x - selected.offsetX, dz: lifted.z - selected.z - selected.offsetZ} :
@@ -424,20 +482,19 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       (!(fixedAxis && selected.axis === "x") && (targetZ < back - margin || targetZ > front + margin));
     const x = snap(targetX, originX, gridStepX, left, right), z = snap(targetZ, originZ, gridStepZ, back, front);
     if (feedback.hasAttribute("data-invalid")) {
-      setMessage((pending ? "Place " : "Move ") + selected.label.toLowerCase());
+      setMessage(placementHint());
     }
     if (!dropPreview || dropPreview.x !== x || dropPreview.z !== z || dropPreview.outside !== outside) {
       const unchanged = !pending && !grab.plan && Math.abs(x - selected.x) < 1e-8 && Math.abs(z - selected.z) < 1e-8;
       const candidate = !outside && (unchanged ? draft : candidateAt({x, z}));
-      const issue = outside ? selected.type === "gate" ? "Place along the gate side."
-        : selected.ground ? "Place within the airport grounds." : "Keep the whole item inside the terminal."
+      const issue = outside ? selected.ground ? "Place within the airport grounds." : "Keep the whole item inside the terminal."
         : draftProblem(candidate.layout);
       const key = issue ? "blocked" : "available";
       outlines[key] ??= footprint(selected, issue ? "#d0604d" : "#ffb74a");
       dropPreview = {x, z, outside, issue, candidate, price: issue || previewPrice(candidate), outline: outlines[key]};
     }
     Object.assign(dropPreview, pose);
-    showTip(point, dropPreview.price, !!dropPreview.issue);
+    if (!panning) showTip(point, dropPreview.price, !!dropPreview.issue);
     requestRender();
   }
 
@@ -458,15 +515,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     abandonTool();
     selectedId = id;
     const models = airportObjects.filter(object => object.stationEquipment && belongsTo(object, id, draft.layout));
-    grab = {height, anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
+    grab = {original: item, height, anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
     paint();
-    if (point) updatePointer(point);
+    if (point && item.type !== "gate") updatePointer(point);
     else previewAtOrigin();
     return true;
-  }
-
-  function pickUp(point, touch = false) {
-    return !demolish && !wallTool && (Boolean(grab) || beginMove(pickAt(point, touch), point));
   }
 
   function startBuild(key, continuing = false) {
@@ -476,7 +529,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const items = planningItems(build.plan.layout);
     const item = items.find(item => item.id === build.id);
     pending = {...build, item, continuing};
-    grab = {height: item.ground ? 0 : floor, models: modelsFrom(build.plan, build.id), outlines: {}};
+    grab = {original: item, height: item.ground ? 0 : floor, models: modelsFrom(build.plan, build.id), outlines: {}};
     paint();
     canvas.focus({preventScroll: true});
   }
@@ -580,16 +633,22 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
   }
 
-  function hover(point) {
-    if (!point) {
-      if (wallPreview || (pending && dropPreview)) {
-        wallPreview = dropPreview = null;
-        requestRender();
-      }
-      tip.hidden = true;
-      canvas.removeAttribute("data-station-hover");
-      return;
+  function clearHover(keepPreview = false) {
+    if (wallPreview || (pending && dropPreview && !keepPreview && selected.type !== "gate")) {
+      wallPreview = dropPreview = null;
+      requestRender();
     }
+    tip.hidden = true;
+    canvas.removeAttribute("data-station-hover");
+  }
+
+  function pan(pointer) {
+    clearHover(true);
+    // A pinch moves the camera without choosing either finger as a drop target.
+    if (grab && pointer) updatePointer(pointer, true);
+  }
+
+  function hover(point) {
     if (grab) updatePointer(point);
     else if (wallTool) {
       if (feedback.hasAttribute("data-invalid")) setMessage("Choose the end point");
@@ -623,6 +682,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function previewAtOrigin() {
+    if (selected.type === "gate") return previewGate(selected);
     const candidate = grab.plan ?? draft;
     const issue = draftProblem(candidate.layout);
     const {x, z} = selected;
@@ -639,11 +699,18 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return;
     }
     if (!grab && !beginMove(selected.id)) return;
+    if (selected.type === "gate") {
+      const turn = ((dropPreview?.turn ?? selected.turn) + 1) % 4;
+      previewGate(gateTarget(null, turn));
+      lastPointer = null;
+      tip.hidden = true;
+      canvas.focus({preventScroll: true});
+      return;
+    }
     const turn = ((selected.turn ?? 0) + 1) % 4;
     const {id, x, z, offsetX, offsetZ} = selected;
     // Some units save a door or scanner position. Keep the centre of the whole unit under the cursor.
-    const fixedPivot = selected.type === "carousel" || selected.type === "gate";
-    const [nextX, nextZ] = fixedPivot ? [offsetX, offsetZ] : airportLayouts.rotateOffset(offsetX, offsetZ, 1);
+    const [nextX, nextZ] = selected.type === "carousel" ? [offsetX, offsetZ] : airportLayouts.rotateOffset(offsetX, offsetZ, 1);
     const position = {x: x + offsetX - nextX, z: z + offsetZ - nextZ, turn};
     const source = pending ?? grab;
     const base = source.plan ?? draft;
@@ -704,10 +771,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     else beginMove(selected.id);
   });
   keep.addEventListener("click", () => {
-    if (!keep.hidden && !keep.disabled) commit(grab.plan);
+    if (keep.hidden || keep.disabled) return;
+    const candidate = selected.type === "gate" ? dropPreview.candidate : grab.plan;
+    if (candidate === draft) cancelPlacement();
+    else commit(candidate, selected.id);
   });
   rotateButton.addEventListener("click", rotate);
-  turnButton.addEventListener("click", rotate);
   terminalButton.addEventListener("click", focusTerminal);
   control("select").addEventListener("click", selectMode);
   control("deselect").addEventListener("click", selectMode);
@@ -852,5 +921,5 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     paint("Layout saved for the next shift.");
     control("title").focus();
   });
-  return {load, close, requestClose, focusTerminal, fit, draw, tap, pickUp, drop, hover, cancelPlacement};
+  return {load, close, requestClose, focusTerminal, fit, draw, tap, hover, clearHover, pan, cancelPlacement};
 }

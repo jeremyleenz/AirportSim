@@ -327,21 +327,21 @@ const world = (() => {
       return {left, top, right, bottom};
     }
 
-    function rayOrigin(x, y) {
-      const view = renderedView;
+    function rayOrigin(x, y, view) {
       const horizontal = (x - view.width * .495 - view.x) / view.scale;
       const vertical = (view.height * .51 + view.y - y) / view.scale;
       return cameraX.map((value, i) => horizontal * value + vertical * cameraY[i]);
     }
 
     function pointOnPlane(x, y, height) {
-      const origin = rayOrigin(x, y);
+      // Placement follows the camera even between a pan event and the next frame.
+      const origin = rayOrigin(x, y, view);
       const depth = (height - origin[1]) / cameraZ[1];
       return origin.map((value, i) => value + depth * cameraZ[i]);
     }
 
     function pickObject(x, y, key) {
-      const origin = rayOrigin(x, y);
+      const origin = rayOrigin(x, y, renderedView);
       let hit, depth = -Infinity;
       for (const object of renderedObjects) {
         if (!object[key]) continue;
