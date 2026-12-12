@@ -774,3 +774,52 @@ test("Terminal and Grounds select disjoint items and preserve pre-mode outdoor m
   assert.ok(airportLayouts.itemsInArea(reloaded.layout, true).some(i => i.id === "light-new-1"));
   assert.ok(airportLayouts.itemsInArea(reloaded.layout, false).some(i => i.id === "unit-chair-1"));
 });
+
+test("partition handles extend to a junction, preserve the door, and reject trimming through it", () => {
+  const saved = {
+    "wall-west": {x: -50, z: 18},
+    "partition-1": {x: -48, z: 17, endX: -43, endZ: 17},
+    "partition-2": {x: -40.2, z: 16, endX: -40.2, endZ: 19}
+  };
+  const base = plan({}, saved);
+  const door = airportLayouts.nearestDoor(base.layout, {x: -45.5, z: 17});
+  const initial = plan({}, {...saved, "door-1": door});
+  const wall = planningItems(initial.layout).find(item => item.id === "partition-1");
+  const resize = target => airportLayouts.resizePartition(initial.layout, wall, "end", target);
+  const extended = plan({}, resize(-40.15).placements);
+  assert.equal(extended.placements[wall.id].endX, -40.2);
+  assert.equal(extended.layout.doors[0].x, door.x);
+  assert.equal(constructionCost(initial, extended), 504);
+  assert.equal(placementProblem(extended.layout), "");
+  assert.ok(readPlacements({}, extended.placements));
+  assert.match(resize(-45.2).issue, /door centre/);
+  assert.equal(initial.placements[wall.id].endX, -43);
+});
+
+test("shifting a room wall stretches connected segments and leaves unrelated walls in place", () => {
+  const expanded = plan({}, {"wall-west": {x: -50, z: 18}});
+  const room = airportLayouts.drawRoom(expanded.layout, {x: -48, z: 15}, {x: -42, z: 21}).placements;
+  const initial = plan({}, {...room, "partition-5": {x: -45, z: 15, endX: -45, endZ: 12}});
+  const wall = planningItems(initial.layout).find(item => item.id === "partition-1");
+  const shifted = plan({}, airportLayouts.resizePartition(initial.layout, wall, "center", 14).placements);
+  assert.equal(shifted.placements["partition-1"].z, 14);
+  assert.equal(shifted.placements["partition-2"], initial.placements["partition-2"]);
+  assert.equal(shifted.placements["partition-3"].z, 14);
+  assert.equal(shifted.placements["partition-4"].z, 14);
+  assert.equal(shifted.placements["partition-5"].z, 14);
+  assert.equal(constructionCost(initial, shifted), 360);
+  assert.equal(placementProblem(shifted.layout), "");
+});
+
+test("shortening the starter screening wall creates a bypass that can be closed by resizing again", () => {
+  const initial = plan({}, {});
+  const findWall = layout => planningItems(layout).find(item => item.id === "wall-screening");
+  const wall = findWall(initial.layout);
+  const shorter = plan({}, airportLayouts.resizePartition(initial.layout, wall, "start", -11.6).placements);
+  assert.equal(placementProblem(shorter.layout, {draft: true}), "");
+  assert.match(placementProblem(shorter.layout), /without screening/);
+  const repaired = plan({}, airportLayouts.resizePartition(shorter.layout, findWall(shorter.layout), "start", -13.08).placements);
+  assert.equal(repaired.placements[wall.id].x, -13.1);
+  assert.equal(placementProblem(repaired.layout), "");
+  assert.equal(constructionCost(initial, repaired), 0);
+});

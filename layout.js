@@ -582,7 +582,8 @@ const airportLayouts = (() => {
       const saved = placements[id];
       if (saved?.removed) return;
       const custom = saved?.endX !== undefined;
-      segments.push({id, label, screen, custom, ...(custom ? saved : {x, z, endX, endZ})});
+      const original = {x, z, endX, endZ};
+      segments.push({id, label, screen, custom, original, ...(custom ? saved : original)});
     }
     add("wall-screening", wallLabels["wall-screening"], west, z, east, z, true);
     if (placements["wall-screened"]) {
@@ -785,7 +786,7 @@ const airportLayouts = (() => {
         return {...item(id, type, label, x, z, size, size), ground: type !== "plant", turn, rotations: 4};
       }),
       ...layout.doors.map(({id, x, z, turn}) => rotated(item(id, "door", "Door", x, z, 1.8, .6), turn)),
-      ...layout.interiorWalls.map(({id, label, x, z, endX, endZ, screen, custom}) => ({screen, custom, ...item(id, "partition", label, (x + endX) / 2, (z + endZ) / 2,
+      ...layout.interiorWalls.map(({id, label, x, z, endX, endZ, screen, custom, original}) => ({screen, custom, original, ...item(id, "partition", label, (x + endX) / 2, (z + endZ) / 2,
         Math.max(.36, Math.abs(endX - x)), Math.max(.36, Math.abs(endZ - z))), rotations: 4, start: {x, z}, end: {x: endX, z: endZ}}))
     ];
   }
@@ -844,6 +845,84 @@ const airportLayouts = (() => {
       if (Math.abs(segment[key] - previous) <= .24) return {...segment, [key]: next};
     }
     return segment;
+  }
+
+  function partitionAxis(item, part) {
+    const horizontal = item.start.z === item.end.z;
+    return (part === "center" ? !horizontal : horizontal) ? "x" : "z";
+  }
+
+  // End handles change length. Sliding the middle stretches only dividers
+  // that actually terminate on this segment, including T junctions.
+  function resizePartition(layout, item, part, value) {
+    const axis = partitionAxis(item, part), cross = axis === "x" ? "z" : "x";
+    const endKey = axis === "x" ? "endX" : "endZ";
+    const {start, end} = item;
+    const slide = part === "center";
+    const origin = slide ? start[axis] : item[part][axis];
+    const {terminal, baggageClaim} = layout;
+    let low = axis === "x" ? terminal.left : terminal.back;
+    let high = axis === "x" ? baggageClaim.outerX : terminal.front;
+    const joints = [];
+    const near = Math.min(start[cross], end[cross]), far = Math.max(start[cross], end[cross]);
+    if (!slide) {
+      const fixed = part === "start" ? end[axis] : start[axis];
+      if (origin < fixed) high = fixed - 1;
+      else low = fixed + 1;
+    }
+    const snaps = [low, high];
+    for (const wall of layout.interiorWalls) {
+      if (wall.id === item.id) continue;
+      const across = cross === "x" ? wall.endX : wall.endZ;
+      if (wall[axis] === wall[endKey]) {
+        if (Math.min(wall[cross], across) <= far && Math.max(wall[cross], across) >= near) snaps.push(wall[axis]);
+        continue;
+      }
+      if (wall[cross] < near - .24 || wall[cross] > far + .24) continue;
+      const a = Math.min(wall[axis], wall[endKey]), b = Math.max(wall[axis], wall[endKey]);
+      if (slide && (Math.abs(origin - a) <= .24 || Math.abs(origin - b) <= .24)) {
+        joints.push(wall);
+        if (Math.abs(origin - a) <= .24) high = Math.min(high, b - 1);
+        else low = Math.max(low, a + 1);
+      } else if (!slide && Math.abs(wall[cross] - near) < 1e-8) {
+        if (a >= origin) high = Math.min(high, a);
+        if (b <= origin) low = Math.max(low, b);
+      }
+    }
+    let coordinate = origin + Math.round((value - origin) * 2) / 2;
+    if (!slide && Math.abs(value - origin) > .24) {
+      const close = snaps.filter(snap => Math.abs(snap - value) <= .24);
+      if (close.length) coordinate = close.sort((a, b) => Math.abs(a - value) - Math.abs(b - value))[0];
+    }
+    coordinate = Math.max(low, Math.min(high, coordinate));
+    if (Math.abs(coordinate - origin) < 1e-8) return {placements: layout.placements, coordinate};
+    const segment = {...start, endX: end.x, endZ: end.z};
+    if (part !== "end") segment[axis] = coordinate;
+    if (part !== "start") segment[endKey] = coordinate;
+    const placements = movePlacement(layout, item, segment);
+    for (const wall of joints) {
+      const {x, z, endX, endZ} = wall;
+      const joined = followEdge({x, z, endX, endZ}, axis, origin, coordinate);
+      if (wall.id === "wall-screening") joined.baseZ = layout.security.checkpointZ;
+      placements[wall.id] = joined;
+    }
+    // Keep each doorway at the same distance along the floor when an end moves.
+    // A door on the wall being slid travels sideways with that wall.
+    const stretched = new Set(joints.map(wall => wall.id));
+    if (!slide) stretched.add(item.id);
+    for (const door of layout.doors) {
+      if (!stretched.has(door.wallId)) continue;
+      const wall = placements[door.wallId];
+      const along = wall.x === wall.endX ? "z" : "x";
+      const finish = along === "x" ? wall.endX : wall.endZ;
+      const length = finish - wall[along];
+      const fraction = (door[along] - wall[along]) / length;
+      if (fraction * Math.abs(length) < .999 || (1 - fraction) * Math.abs(length) < .999) {
+        return {placements, coordinate, issue: "Leave 1 m from the door centre to each wall end."};
+      }
+      placements[door.id] = {...placements[door.id], fraction};
+    }
+    return {placements, coordinate};
   }
 
   function movePlacement(layout, item, position) {
@@ -1269,6 +1348,14 @@ const airportLayouts = (() => {
             Math.abs(horizontal ? object.z - divider.z : object.x - divider.x) < .32) continue;
         if (object.type === "checkIn" && !overlaps(divider, object, -.27)) continue;
         if (object.type === "plant" && !placed(object) && !overlaps(divider, object, -.35)) continue;
+        // Some starter furniture already touches the original divider's
+        // clearance margin. Trimming that wall doesn't create a new collision.
+        if (divider.original && !placed(object)) {
+          const {x, z, endX, endZ} = divider.original;
+          const sameLine = horizontal ? z === endZ && z === divider.z : x === endX && x === divider.x;
+          if (sameLine && overlaps({...divider, x: (x + endX) / 2, z: (z + endZ) / 2,
+            width: Math.max(.36, Math.abs(endX - x)), depth: Math.max(.36, Math.abs(endZ - z))}, object, 0)) continue;
+        }
         return `Leave space between ${divider.label.toLowerCase()} and ${object.label.toLowerCase()}.`;
       }
     }
@@ -1428,22 +1515,25 @@ const airportLayouts = (() => {
     const landscaping = Object.entries(draft.placements).reduce((cost, [id, position]) =>
       cost + (planted.test(id) && !position.removed && (!applied.placements[id] || applied.placements[id].removed)
         ? repeatableAdditions[id.split("-")[0]].price : 0), 0);
-    const partitions = draft.layout.drawnWalls.reduce((cost, wall) => {
-      const old = applied.placements[wall.id];
-      const length = Math.hypot(wall.endX - wall.x, wall.endZ - wall.z);
-      if (old && !old.removed) {
-        // An attached divider only needs new material along the added floor.
-        const axis = old.x === old.endX ? "z" : "x";
-        const bounds = layout => axis === "z" ? [layout.terminal.back, layout.terminal.front]
-          : [layout.terminal.left, layout.baggageClaim.outerX];
-        const edges = bounds(draft.layout);
-        const resized = bounds(applied.layout).reduce((segment, edge, i) =>
-          edge === edges[i] ? segment : followEdge(segment, axis, edge, edges[i]), old);
-        if (["x", "z", "endX", "endZ"].every(key => resized[key] === wall[key])) {
-          return cost + Math.round(Math.max(0, length - Math.hypot(old.endX - old.x, old.endZ - old.z)) * 180);
-        }
+    // Charge for new lengths on a wall that stays on the same line, or
+    // a wall that slides sideways to resize a room.
+    const length = wall => Math.hypot(wall.endX - wall.x, wall.endZ - wall.z);
+    const partitions = draft.layout.interiorWalls.reduce((cost, wall) => {
+      if (!wall.custom) return cost;
+      const old = applied.layout.interiorWalls.find(previous => previous.id === wall.id);
+      let reused = 0;
+      if (old && (old.z === old.endZ) === (wall.z === wall.endZ)) {
+        const horizontal = wall.z === wall.endZ;
+        const span = segment => (horizontal ? [segment.x, segment.endX] : [segment.z, segment.endZ]).sort((a, b) => a - b);
+        const [from, to] = span(wall), [oldFrom, oldTo] = span(old);
+        const sameLine = horizontal ? wall.z === old.z : wall.x === old.x;
+        if (sameLine) reused = Math.max(0, Math.min(to, oldTo) - Math.max(from, oldFrom));
+        else if (from === oldFrom && to === oldTo) reused = length(old);
       }
-      return cost + Math.round(length * 180);
+      // Existing starter dividers never had a construction charge for moving.
+      if (old && !old.custom && !drawn.test(wall.id)) reused = Math.max(reused, length(old));
+      const added = length(wall) - reused;
+      return cost + Math.round(Math.max(0, added) * 180);
     }, 0);
     const previousItems = planningItems(applied.layout);
     const structural = ["wall-screening", "wall-screened", "runway", "taxiway", "taxi-link-west", "taxi-link-east", "road"].reduce((cost, id) => {
@@ -1480,7 +1570,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    partitionAxis, resizePartition, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();
