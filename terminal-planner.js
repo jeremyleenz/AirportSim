@@ -35,9 +35,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const protectedTypes = new Set(["wall", "runway", "taxiway", "taxiLink", "road", "parking", "tower"]);
   const orientationHints = {
     gate: "Move to any exterior wall · Rotate to change sides", wall: "Drag the arrow or choose Resize",
-    partition: "Drag either end to resize · Drag the middle to shift", road: "The access road runs along the terminal entrance.",
-    taxiway: "The taxiway runs parallel to the runway.", taxiLink: "Links connect the taxiway to the runway.",
-    runway: "The runway stays aligned with the taxiway."
+    partition: "Drag either end to resize · Drag the middle to shift",
+    taxiway: "Rotate to turn the runway, taxiway and links together",
+    taxiLink: "Rotate to turn the runway, taxiway and links together",
+    runway: "Rotate to turn the runway, taxiway and links together"
   };
   const protectedItem = item => protectedTypes.has(item.type);
   const draftProblem = layout => placementProblem(layout, {draft: true});
@@ -79,14 +80,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     requestRender();
   }
 
-  function fit() {
-    const {footprint, airfield, assets} = draft.layout;
-    const terminal = airportLayouts.footprintBounds(footprint);
-    const left = Math.min(-52, terminal.left - 4, assets.road.x - assets.road.width/2, assets.tower.x - 4);
-    const right = Math.max(52, terminal.right + 4, assets.road.x + assets.road.width/2, assets.tower.x + 4);
-    const back = Math.min(airfield.runwayZ - 9, terminal.back - 4, assets.tower.z - 4);
-    const front = Math.max(terminal.front + 5, assets.tower.z + 4, assets.parking.z + (assets.parking.turn % 2 ? assets.parking.width : assets.parking.depth) / 2 + 4);
-    frame((left + right) / 2, (back + front) / 2, (right - left + front - back) * .79, (right - left + front - back) * .51);
+  function fit(layout = draft.layout) {
+    renderer.fit(airportLayouts.airportBounds(layout));
+    focus = undefined;
+    requestRender();
   }
 
   function focusTerminal() {
@@ -154,7 +151,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
-    const objects = [...(wallPreview?.objects ?? sceneObjects)];
+    if (grab && dropPreview?.candidate && !dropPreview.issue && (["road", "parking"].includes(selected.type) ||
+        selected.local && !grab.airfieldPreview)) {
+      dropPreview.objects ??= createAirport(dropPreview.candidate.layout).terminalScene({editing: true})
+        .filter(model => model.stationId !== selected.id);
+    }
+    const objects = [...(wallPreview?.objects ?? grab?.airfieldPreview ?? dropPreview?.objects ?? sceneObjects)];
     if (capacityGoal && !grounds && !grab) {
       const site = capacityGoal.expansion?.site ?? capacityGoal.site;
       if (site?.item) {
@@ -506,8 +508,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const isCafe = selected?.type === "cafeUnit";
     gateLayouts.hidden = (!isCafe && selected?.type !== "gate") || inspector.hidden;
     keep.hidden = !grab || !selected?.rotations || (!!pending && selected.type !== "gate");
-    keep.textContent = selected?.type === "gate" ? "Place gate" : "Keep position";
-    keep.title = selected?.type === "gate" ? "Place on this wall (Enter)" : "Confirm rotation at the original location (Enter)";
+    keep.textContent = grab?.airfieldPreview ? "Confirm turn" : selected?.type === "gate" ? "Place gate" : "Keep position";
+    keep.title = grab?.airfieldPreview ? "Confirm airfield rotation (Enter)" : selected?.type === "gate"
+      ? "Place on this wall (Enter)" : "Confirm rotation at the original location (Enter)";
     keep.disabled = !grab?.plan || Boolean(draftProblem(grab.plan.layout));
     for (const [id, pressed] of [["select", !busy && tray.hidden], ["build", !tray.hidden || !!pending],
       ["draw-wall", !!wallTool], ["demolish", demolish]]) {
@@ -676,6 +679,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function updatePointer(point, panning = false) {
     lastPointer = point;
+    if (grab.airfieldPreview) return;
     const {height, anchor, outlines} = grab;
     const position = projectPoint(point, height);
     if (selected.type === "gate") {
@@ -882,6 +886,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function drop(point) {
     if (!grab) return;
+    if (grab.airfieldPreview) return;
     updatePointer(point);
     const {candidate, issue} = dropPreview;
     if (issue) {
@@ -1358,6 +1363,21 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return;
     }
     if (!grab && !beginMove(selected.id)) return;
+    if (selected.local) {
+      const {id} = selected;
+      const layout = grab.plan?.layout ?? draft.layout;
+      grab.plan = plan(draft.upgrades, airportLayouts.rotateAirfield(layout));
+      grab.item = planningItems(grab.plan.layout).find(item => item.id === id);
+      grab.airfieldPreview = createAirport(grab.plan.layout).terminalScene({editing: true});
+      grab.models = [];
+      lastPointer = null;
+      const issue = draftProblem(grab.plan.layout);
+      paint(issue || "Confirm turn to keep the runway and its connections", !!issue);
+      previewAtOrigin();
+      fit(grab.plan.layout);
+      canvas.focus({preventScroll: true});
+      return;
+    }
     if (selected.type === "gate") {
       const turn = ((dropPreview?.turn ?? selected.turn) + 1) % 4;
       previewGate(gateTarget(null, turn));

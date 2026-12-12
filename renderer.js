@@ -492,7 +492,17 @@ const world = (() => {
       renderedView = {...view};
     }
 
-    return {view, render, project, projectBounds, pointOnPlane,
+    function fit({left, right, back, front}) {
+      const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
+      const span = right - left + front - back;
+      const scale = Math.min(width * .88 / (span * cameraX[0]), height * .84 / (span * cameraY[0] + 12));
+      view.zoom = scale / Math.min(width / 151, height / 89);
+      const centre = [(left + right) / 2, 1, (back + front) / 2];
+      view.x = -dot(cameraX, centre) * scale;
+      view.y = dot(cameraY, centre) * scale;
+    }
+
+    return {view, render, project, projectBounds, pointOnPlane, fit,
       pickAircraft: (x, y) => pickObject(x, y, "flightId"), pickStation: (x, y) => pickObject(x, y, "stationId")};
   }
 

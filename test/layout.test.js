@@ -863,6 +863,54 @@ test("Terminal and Grounds select disjoint items and preserve pre-mode outdoor m
   assert.ok(airportLayouts.itemsInArea(reloaded.layout, false).some(i => i.id === "unit-chair-1"));
 });
 
+test("airfield quarter turns preserve paved runway links and the connection to the terminal apron", () => {
+  const base = plan({}, {});
+  let placements = base.placements;
+  for (const turn of [1, 2, 3, 0]) {
+    placements = airportLayouts.rotateAirfield(plan({}, placements).layout);
+    const rotated = plan({}, readPlacements({}, placements));
+    assert.equal(placementProblem(rotated.layout), "");
+    const {airfield} = rotated.layout;
+    assert.equal(airfield.turn, turn);
+    const airport = createAirport(rotated.layout);
+    assert.equal(airport.runwayName, turn % 2 ? "18 / 36" : "09 / 27");
+    const objects = airport.terminalScene();
+    for (const item of planningItems(rotated.layout).filter(item => item.local)) {
+      assert.equal(item.rotations, 4);
+      assert.ok(objects.some(object => object.stationId === item.id && object.mesh.data.length), item.id);
+    }
+    assert.equal(constructionCost(base, rotated), turn ? 18000 : 0);
+    if (turn % 2) {
+      const runway = planningItems(rotated.layout).find(item => item.id === "runway");
+      assert.equal(runway.depth, 102);
+      assert.equal(airport.holdingPosition.x, airfield.apronJoint[0]);
+      assert.equal(airport.airfieldPose(42, airfield.runwayZ, Math.PI / 2).x, runway.x);
+      const link = planningItems(rotated.layout).find(item => item.id === "taxi-link-west");
+      const moved = plan({}, move({}, placements, link.id, {z: link.z + (turn === 1 ? -2 : 2)}));
+      assert.equal(moved.layout.airfield.westLinkX, -43);
+      assert.equal(placementProblem(moved.layout), "");
+    }
+  }
+});
+
+test("a quarter-turned access road saves its orientation and sends traffic along the new axis", () => {
+  const base = plan({}, {});
+  const blocked = plan({}, move({}, {}, "road", {turn: 1}));
+  assert.match(placementProblem(blocked.layout), /road clear of the terminal/);
+  const placements = move({}, {}, "road", {x: 59, turn: 1});
+  const roadside = plan({}, readPlacements({}, placements));
+  assert.equal(placementProblem(roadside.layout), "");
+  const road = planningItems(roadside.layout).find(item => item.type === "road");
+  assert.equal(road.turn, 1);
+  assert.equal(road.depth, 104);
+  assert.equal(constructionCost(base, roadside), 5000);
+  const scene = createAirport(roadside.layout).scene();
+  assert.ok(scene.traffic.every(({dx, dz, z}) => dx === 0 && Math.abs(dz) === 1 && z === road.z));
+  const light = planningItems(roadside.layout).find(item => item.id === "light-road-1");
+  const rotatedLight = plan({}, move({}, placements, light.id, {turn: (light.turn + 1) % 4}));
+  assert.equal(placementProblem(rotatedLight.layout), "");
+});
+
 test("partition handles extend to a junction, preserve the door, and reject trimming through it", () => {
   const saved = {
     "wall-west": {x: -50, z: 18},

@@ -330,7 +330,7 @@
   let baggage = createBaggage(airport, baggageCreditGraceMinutes * secondsPerMinute);
   let gates = airport.gates;
   const {floor} = airport;
-  const holdingPosition = {x: airport.eastLinkX - 1, z: airport.taxiwayZ, angle: -Math.PI / 2};
+  const holdingPosition = {...airport.holdingPosition};
   let state = restoredShift?.state ?? createShift(opening.day, opening.overnightAircraft, opening.cash, opening.seed, opening.contracts);
   let nextOpening = restoredNextOpening ?? null;
   let openingSaved = Boolean(nextOpening);
@@ -459,6 +459,7 @@
   function buildMapSigns() {
     if (!renderer) return [];
     const {airsideExit, restroomLabel, sharedSeats, security, checkIn, entranceZ} = airport.terminalPaths;
+    const runwayLabel = airport.airfieldPose(-22, airport.runwayZ - 9.4, 0);
     return [
       createLabel("ENTRANCE", -2.2, 1.1, entranceZ + 3.15, "entrance"),
       createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
@@ -469,7 +470,7 @@
       createLabel("SECURITY", bankCenter("security"), 2.75, bankCenter("security", "z"), "security"),
       createLabel("CHECK-IN", bankCenter("checkIn"), 4.6, bankCenter("checkIn", "deskZ"), "checkIn"),
       createLabel("DEPARTURES", 1.7, 1.65, 15.55, "concourse"),
-      createLabel("RWY 09 / 27", -22, .05, airport.runwayZ - 9.4)
+      createLabel("RWY " + airport.runwayName, runwayLabel.x, .05, runwayLabel.z)
     ];
   }
   let mapSigns = buildMapSigns();
@@ -1453,31 +1454,45 @@
   }
 
   let outboundRoutes = gates.map(outboundRoute);
-  function outboundRoute({x, z, angle, taxiPath}) {
-    const {runwayZ, taxiwayZ, westLinkX} = airport;
+  function apronPath({x, z, taxiPath}) {
+    const route = taxiPath.length ? [...taxiPath] : [[x, z], [x, z - 10.25], [x, airport.taxiwayZ]];
+    if (airport.apronJoint) route.push(airport.apronJoint);
+    return route;
+  }
+
+  function outboundRoute(gate) {
+    const {x, z, angle, taxiPath} = gate;
+    const {runwayZ, taxiwayZ, westLinkX, airfieldTurn, airfieldPose} = airport;
     const halfTurn = Math.PI / 2;
-    const apron = taxiPath.length
-      ? perimeterRoute([...taxiPath, [westLinkX, taxiwayZ], [westLinkX, runwayZ + 3.8]], angle, Math.PI, true)
+    const takeoff = (x, z, angle) => {
+      const pose = airfieldPose(x, z, angle);
+      return [pose.x, pose.z, pose.angle];
+    };
+    const runwayLink = takeoff(westLinkX, runwayZ + 3.8, Math.PI);
+    const apron = taxiPath.length || airfieldTurn
+      ? perimeterRoute([...(airfieldTurn ? apronPath(gate) : taxiPath), takeoff(westLinkX, taxiwayZ, 0).slice(0, 2),
+        runwayLink.slice(0, 2)], angle, runwayLink[2], true)
       : [[x, z, 0], [x, z - 10.25, 0, pushbackSpeed], [x - 2.1, taxiwayZ + 1.2, -halfTurn, pushbackSpeed],
         [westLinkX + 5.3, taxiwayZ, -halfTurn], [westLinkX, taxiwayZ - 2.3, -2.3], [westLinkX, runwayZ + 3.8, Math.PI]];
-    const path = timedTaxiPath([...apron, [westLinkX + 4.6, runwayZ, halfTurn]]);
-    const pushbackEnd = path[taxiPath.length ? 1 : 2][0];
+    const path = timedTaxiPath([...apron, takeoff(westLinkX + 4.6, runwayZ, halfTurn)]);
+    const pushbackEnd = path[taxiPath.length || airfieldTurn ? 1 : 2][0];
     const runwayEntry = path.at(-1)[0];
     const liftoff = runwayEntry + 6.72;
     const duration = liftoff + 2.4;
     path.push(
-      [runwayEntry + 2.76, -17.4, runwayZ, halfTurn], [runwayEntry + 4.8, 12, runwayZ, halfTurn],
-      [liftoff, 42, runwayZ, halfTurn], [duration, 86, runwayZ, halfTurn, 16, .23]
+      [runwayEntry + 2.76, ...takeoff(-17.4, runwayZ, halfTurn)], [runwayEntry + 4.8, ...takeoff(12, runwayZ, halfTurn)],
+      [liftoff, ...takeoff(42, runwayZ, halfTurn)], [duration, ...takeoff(86, runwayZ, halfTurn), 16, .23]
     );
     return {duration, path, pushbackEnd, runwayEntry, liftoff};
   }
 
   let inboundRoutes = gates.map(inboundRoute);
-  function inboundRoute({x, z, angle, taxiPath}) {
+  function inboundRoute(gate) {
+    const {x, z, angle, taxiPath} = gate;
     const {taxiwayZ} = airport;
     const start = [holdingPosition.x, holdingPosition.z];
-    const path = timedTaxiPath(taxiPath.length
-      ? perimeterRoute([start, ...taxiPath.slice().reverse()], holdingPosition.angle, angle)
+    const path = timedTaxiPath(taxiPath.length || airport.airfieldTurn
+      ? perimeterRoute([start, ...(airport.airfieldTurn ? apronPath(gate) : taxiPath).slice().reverse()], holdingPosition.angle, angle)
       : [[...start, holdingPosition.angle], [x + 6, taxiwayZ, holdingPosition.angle],
         [x + 1.8, taxiwayZ + 2, -.77], [x, z - 12.25, 0], [x, z, 0]]);
     return {duration: path.at(-1)[0], path};
@@ -2270,9 +2285,8 @@
     const selectedAircraft = aircraft.find(object => object.flightId === state.selected);
     const carTravel = state.now * 2.4;
     for (const vehicle of scene.traffic) {
-      const direction = Math.sign(vehicle.angle);
-      const x = ((vehicle.offset + carTravel) % 110 - 55) * direction;
-      moving.push({...vehicle, x: x + vehicle.centreX});
+      const distance = (vehicle.offset + carTravel) % 110 - 55;
+      moving.push({...vehicle, x: vehicle.x + distance * vehicle.dx, z: vehicle.z + distance * vehicle.dz});
     }
     const people = airport.passengerActors(scene.outfits, occupancy, scene.claimedLuggage, scene.securityTray, state.now);
     for (const {person, flight} of occupancy.security) {
@@ -2355,8 +2369,7 @@
       airport = createAirport(airportLayouts.withUpgrades(purchasedUpgrades, {placements}));
       const gatesChanged = gates.length !== airport.gates.length || gates.some((gate, index) => gate.id !== airport.gates[index].id);
       gates = airport.gates;
-      holdingPosition.x = airport.eastLinkX - 1;
-      holdingPosition.z = airport.taxiwayZ;
+      Object.assign(holdingPosition, airport.holdingPosition);
       holdingPinPosition.x = holdingPosition.x;
       holdingPinPosition.z = holdingPosition.z;
       outboundRoutes = gates.map(outboundRoute);
@@ -2461,7 +2474,12 @@
   }
   function fit() {
     if (!plannerPanel.hidden) terminalPlanner.fit();
-    else if (renderer) Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
+    else if (renderer) {
+      if (airport.mapBounds) renderer.fit(airport.mapBounds);
+      else Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
+      const {x, y, zoom} = renderer.view;
+      fittedView = {x, y, zoom};
+    }
     requestDraw = true;
   }
   $("#zoom-in").addEventListener("click", () => zoom(1.22));
@@ -2601,11 +2619,12 @@
     if (event.key === "0") fit();
   });
   let fittedZoom = mapFitZoom();
+  let fittedView = {x: 0, y: 0, zoom: fittedZoom};
   let requestDraw = true;
   let lastFrame = performance.now(), lastPaint = 0, lastDraw = 0;
   window.addEventListener("resize", () => {
     const {view} = renderer ?? {};
-    const wasFitted = view?.zoom === fittedZoom && view.x === 0 && view.y === 0;
+    const wasFitted = view?.zoom === fittedView.zoom && view.x === fittedView.x && view.y === fittedView.y;
     fittedZoom = mapFitZoom();
     if (!plannerPanel.hidden || wasFitted) fit();
     else if (view?.zoom > maxMapZoom()) zoom(1);
