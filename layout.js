@@ -1920,24 +1920,93 @@ const airportLayouts = (() => {
     return {low: from + half - offset + .3, high: to - half - offset - .3, offset};
   }
 
-  // Sample the placement grid to suggest a spot. The builder remains available for manual placement.
+  function carouselInClaim(layout, belt) {
+    const {terminal, baggageClaim: claim} = layout;
+    const left = claim.side === "east" ? claim.leftX ?? terminal.right : claim.outerX;
+    const right = claim.side === "east" ? claim.outerX : terminal.left;
+    const back = claim.backZ ?? terminal.back;
+    const area = boundsOf(belt);
+    return area.left >= left - 1e-8 && area.right <= right + 1e-8 &&
+      area.back >= back - 1e-8 && area.front <= terminal.front + 1e-8;
+  }
+
+  function stationQueueTail(layout, station, type) {
+    const group = layout[type];
+    return localPoint(station, 0, group.front - (group.deskZ ?? group.checkpointZ) + queueDepth + .6);
+  }
+
+  function capacityAccessIssue(layout, item, peer) {
+    const {type, turn} = item;
+    const map = walkingMap(layout, {screeningClosed: true});
+    const local = (dx, dz) => {
+      const at = localPoint(item, dx, dz);
+      return map.point(at.x, at.z);
+    };
+    const canReach = (from, to) => map.open(from) && map.open(to) && map.route(from, to).length > 0;
+    if (type === "carousel") {
+      const approach = belt => {
+        const access = localPoint(belt, 0, 1.2);
+        return map.point(access.x + belt.offsetX, access.z);
+      };
+      const from = approach(peer), to = approach(item);
+      const route = map.open(from) && map.open(to) ? map.route(from, to) : [];
+      let length = 0, last = from;
+      for (const step of route) {
+        length += Math.hypot(step[0] - last[0], step[2] - last[2]);
+        last = step;
+      }
+      return route.length && length <= Math.hypot(to[0] - from[0], to[2] - from[2]) + 4
+        ? "" : "Keep a direct walkway between the carousels in the arrivals area.";
+    }
+    const group = layout[type];
+    const queuePoint = (station, type) => {
+      const {x, z} = stationQueueTail(layout, station, type);
+      return map.point(x, z);
+    };
+    const tail = queuePoint(item, type);
+    const entries = map.publicEntrances();
+    const publicAccess = point => entries.some(entry => canReach(entry, point));
+    if (type === "checkIn") {
+      const side = turn === 2 || turn === 3 ? 1 : -1;
+      const exit = local(side * (group.width / 2 + deskAislePadding), .57);
+      const reachesScreening = layout.security.banks.some(lane => canReach(exit, queuePoint(lane, "security")));
+      return publicAccess(tail) && publicAccess(exit) && reachesScreening
+        ? "" : "Keep the check-in queue on the public side, with a clear walk from the desk to screening.";
+    }
+    if (!layout.interiorWalls.some(wall => wallCrossesLane(wall, item, group))) {
+      return "Line up the new lane with the screening wall.";
+    }
+    const exit = local(group.belt.offsetX + .9, group.exitZ - group.checkpointZ);
+    const reachesGate = layout.gates.some(gate => {
+      const door = localPoint(gate, gateDoor, gateReach + .4);
+      return canReach(exit, map.point(door.x, door.z));
+    });
+    return publicAccess(tail) && !publicAccess(exit) && reachesGate
+      ? "" : "Face the queue toward the public side and leave a clear exit toward the gates.";
+  }
+
+  // Follow existing rows and operating areas. Manual placement is available throughout the terminal.
   function capacitySite(layout, purchased, type, onWall) {
     const build = capacityBuild(layout, purchased, type);
     if (!build) return null;
     const {id, upgrades, placements} = build;
     const itemAt = layout => planningItems(layout).find(item => item.id === id);
-    const tryPose = (position, wall) => {
+    const tryPose = (position, wall, peer, issueBeforePlacement) => {
       const placed = {...placements, [id]: {...placements[id], ...position}};
       const candidate = withUpgrades(upgrades, {placements: placed});
-      const issue = placementProblem(candidate);
       const item = itemAt(candidate);
+      const issue = issueBeforePlacement || placementProblem(candidate) || (peer && capacityAccessIssue(candidate, item, peer)) || "";
       return {id, item, access: type === "carousel" ? carouselChute(item) : undefined,
         placements: placed, upgrades, layout: candidate, issue, wall};
     };
     let blocked;
     if (type === "gate") {
       const seating = placements[id].seating ?? "standard";
-      for (const wall of onWall ? [onWall] : layout.perimeter) {
+      const gateWalls = new Set(layout.gates.map(gate => gateWall(layout, gate)?.id));
+      const walls = [...layout.perimeter].filter(wall => wall.turn !== 2 || gateWalls.has(wall.id));
+      walls.sort((a, b) => Number(gateWalls.has(b.id)) - Number(gateWalls.has(a.id)) || a.turn - b.turn);
+      for (const wall of onWall ? [onWall] : walls) {
+        const neighbours = layout.gates.filter(gate => gateWall(layout, gate)?.id === wall.id);
         for (const span of wall.spans) {
           const {low, high} = gateSpanLimits(wall, span, seating);
           const midpoint = (low + high) / 2;
@@ -1951,10 +2020,14 @@ const airportLayouts = (() => {
             if (middle - offset >= first) positions.push(origin + (middle - offset) * step);
             if (middle + offset <= last) positions.push(origin + (middle + offset) * step);
           }
+          if (neighbours.length) {
+            const distance = at => Math.min(...neighbours.map(gate => Math.abs(gate[sideways ? "z" : "x"] - at)));
+            positions.sort((a, b) => distance(a) - distance(b));
+          }
           for (const along of positions) {
             const site = tryPose(gateAtEdge(wall, along), wall);
             if (!site.issue) return site;
-            if (!blocked || wall.id === "wall-west" && blocked.wall.id !== "wall-west") blocked = site;
+            blocked ??= site;
           }
         }
       }
@@ -1963,43 +2036,55 @@ const airportLayouts = (() => {
 
     const item = itemAt(withUpgrades(upgrades, {placements}));
     const existing = planningItems(layout);
-    const reference = existing.find(item => item.type === type) ?? item;
+    const peers = existing.filter(item => item.type === type);
     const stations = existing.filter(item => item.type === "security" || item.type === "checkIn");
     const furniture = existing.filter(item =>
       ["fixture", "seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(item.type));
     const partitions = type === "carousel" ? existing.filter(item => item.type === "partition") : [];
     const candidates = [];
-    for (const turn of [0, 1, 2, 3]) {
+    for (const peer of peers) {
+      const {turn} = peer;
       const pose = {...item, ...sizeAfterRotation(item, turn), turn};
       if (type === "carousel") Object.assign(pose, {offsetX: item.offsetX, offsetZ: item.offsetZ});
-      const {left, right, back, front, originZ} = placementArea(pose, layout);
+      const {originZ} = placementArea(pose, layout);
       const originX = starter.checkIn.banks[0].x;
-      for (let ix = Math.ceil((left - originX) / .6); ix <= Math.floor((right - originX) / .6); ix += 3) {
-        const x = Number((originX + ix * .6).toFixed(3));
-        for (let iz = Math.ceil((back - originZ) / .5); iz <= Math.floor((front - originZ) / .5); iz += 3) {
-          const z = Number((originZ + iz * .5).toFixed(3));
-          const target = {...pose, x, z};
-          if (!floorContains(layout, target)) continue;
-          const distance = Math.hypot(x - reference.x, z - reference.z) + turn * .5 +
-            (type === "security" && !turn ? Math.abs(z - reference.z) * 2 : 0);
-          const occupied = stations.some(station => overlaps(target, station, type === "carousel" ? .15 : .23)) ||
-            furniture.some(object => overlaps(target, object, type === "carousel" ? .12 : .15)) ||
-            partitions.some(wall => overlaps(target, wall, 0));
-          candidates.push({x, z, turn, distance, occupied});
+      const row = turn % 2 ? "z" : "x";
+      for (const axis of type === "carousel" ? ["x", "z"] : [row]) {
+        const span = axis === "x" ? "width" : "depth";
+        const step = axis === "x" ? .6 : .5;
+        const spacing = (peer[span] + pose[span]) / 2 + (type === "carousel" ? .12 : .23);
+        for (const sign of [-1, 1]) {
+          for (let index = Math.ceil(spacing / step); index <= Math.ceil(spacing / step) + 5; index++) {
+            const center = {...peer, [axis]: peer[axis] + sign * index * step};
+            const x = axis === "x" ? Number((originX + Math.round((center.x - originX) / .6) * .6).toFixed(3)) : peer.x;
+            const z = axis === "z" ? Number((originZ + Math.round((center.z - originZ) / .5) * .5).toFixed(3)) : peer.z;
+            const target = {...pose, x, z};
+            const distance = Math.hypot(x - peer.x, z - peer.z);
+            const {left, right, back, front} = boundsOf(target);
+            if (left < -72 || right > 72 || back < -35 || front > 62) continue;
+            const outsideClaim = type === "carousel" && carouselInClaim(layout, peer) && !carouselInClaim(layout, target);
+            const needsFloor = !floorContains(layout, target);
+            const occupied = stations.filter(station => overlaps(target, station, type === "carousel" ? .15 : .23)).length +
+              furniture.filter(object => overlaps(target, object, type === "carousel" ? .12 : .15)).length +
+              partitions.filter(wall => overlaps(target, wall, 0)).length;
+            candidates.push({x, z, turn, peer, distance, outsideClaim, needsFloor, occupied});
+          }
         }
       }
     }
     candidates.sort((a, b) => a.distance - b.distance);
-    let clearButBlocked, checked = 0;
-    for (const {x, z, turn, occupied} of candidates) {
-      if (occupied && blocked) continue;
-      const site = tryPose({x, z, turn});
+    for (const {x, z, turn, peer, occupied, outsideClaim, needsFloor} of candidates) {
+      if (occupied || outsideClaim || needsFloor) continue;
+      const site = tryPose({x, z, turn}, null, peer);
       if (!site.issue) return site;
       blocked ??= site;
-      if (!occupied) clearButBlocked ??= site;
-      if (++checked >= 180) break;
     }
-    return clearButBlocked ?? blocked ?? tryPose(placements[id]);
+    if (blocked) return blocked;
+    const guide = candidates.sort((a, b) => a.occupied - b.occupied || Number(a.outsideClaim) - Number(b.outsideClaim) ||
+      a.distance - b.distance)[0];
+    if (!guide) return null;
+    const {x, z, turn, peer, outsideClaim} = guide;
+    return tryPose({x, z, turn}, null, peer, outsideClaim ? "Expand the arrivals area beside the existing carousel." : "");
   }
 
   function capacityGateExpansion(layout, purchased) {

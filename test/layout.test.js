@@ -113,7 +113,17 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   const base = plan({}, {});
   const desk = airportLayouts.capacitySite(base.layout, {}, "checkIn");
   assert.equal(desk.issue, "");
+  assert.equal(desk.item.turn, 0);
+  assert.equal(desk.item.z, base.layout.checkIn.deskZ);
+  assert.equal(desk.item.x, 10.65);
   assert.equal(constructionCost(base, desk), 110000);
+  const lane = airportLayouts.capacitySite(base.layout, {}, "security");
+  assert.ok(lane.issue);
+  assert.equal(lane.item.turn, 0);
+  assert.equal(lane.item.z, base.layout.security.checkpointZ);
+  const carousel = airportLayouts.capacitySite(base.layout, {}, "carousel");
+  assert.match(carousel.issue, /arrivals area beside the existing carousel/);
+  assert.equal(carousel.item.z, base.layout.baggageClaim.carousels[0].z);
   assert.ok(airportLayouts.capacitySite(base.layout, {}, "gate").issue);
 
   const guide = airportLayouts.capacityGateExpansion(base.layout, {});
@@ -127,9 +137,31 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   const expanded = plan({}, movePlacement(base.layout, guide.wall, {x, z: guide.wall.z}));
   const site = airportLayouts.capacitySite(expanded.layout, {}, "gate");
   assert.equal(site.issue, "");
+  assert.notEqual(site.item.turn, 2);
   assert.equal(site.placements.A03.standalone, true);
   assert.equal(site.layout.terminal.left, x);
   assert.equal(constructionCost(base, site), constructionCost(base, expanded) + 140000);
+});
+
+test("capacity suggestions follow player-built checkpoints and arrivals areas", () => {
+  const custom = plan({}, {...clearInterior(),
+    "unit-checkIn-1": {x: 2.5, z: 20.7}, "unit-carousel-1": {x: 15, z: 19.5},
+    "unit-security-1": {x: -3, z: 19.5},
+    "partition-1": {x: -13, z: 19.5, endX: 12, endZ: 19.5},
+    "partition-2": {x: 12, z: 19.5, endX: 12, endZ: 28.91},
+    "partition-3": {x: -13, z: 19.5, endX: -13, endZ: 28.91}
+  });
+  const lane = airportLayouts.capacitySite(custom.layout, {}, "security");
+  assert.equal(lane.issue, "");
+  assert.equal(lane.item.z, 19.5);
+  assert.equal(lane.item.turn, 0);
+
+  const moved = plan({}, {"wall-west": {x: -58, z: 18}, cafe: {x: -25, z: 22.9, removed: true},
+    "carousel-1": {x: -40, z: 22.7}});
+  const carousel = airportLayouts.capacitySite(moved.layout, {}, "carousel");
+  assert.equal(carousel.issue, "");
+  assert.ok(carousel.item.x < 0);
+  assert.equal(carousel.item.z, 22.7);
 });
 
 test("relocated stands and a relocated runway rebuild the usable airfield", () => {

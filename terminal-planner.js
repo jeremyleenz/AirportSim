@@ -816,14 +816,18 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const {site, expansion, type} = goal;
     const ready = site && !site.issue;
     control("capacity-name").textContent = capacityNames[type];
-    const blocker = site?.issue ?? "Choose a spot with enough clear space.";
-    const setup = type === "gate" ? "Clear space for both the lounge and aircraft stand."
-      : type === "carousel" ? "Make space for the belt and its delivery chute. Move nearby fixtures or extend an exterior wall."
-      : "Clear the outlined queue and walkway. Move nearby equipment or extend an exterior wall.";
-    const hint = ready ? "Fits at the outline. Adding it brings the draft total to " + currency.format(constructionCost(applied, site)) + "."
+    const setup = {
+      gate: "Keep room for the lounge and aircraft stand beside the apron.",
+      carousel: "Keep the belts together and leave space for the delivery chute.",
+      checkIn: "Continue the check-in row and leave queue space on the public side.",
+      security: "Leave room along the screening wall for the queue and a clear exit toward the gates.",
+    };
+    const fit = {gate: "Fits beside the apron.", carousel: "Fits beside the existing carousel.",
+      checkIn: "Fits in the check-in row.", security: "Fits along the screening wall."};
+    const hint = ready ? fit[type] + " Adding it brings the draft total to " + currency.format(constructionCost(applied, site)) + "."
       : expansion ? "Drag the " + expansion.wall.label.toLowerCase() + " outward about " + expansion.distance.toFixed(1) +
         " m. The outlines show the lounge and aircraft stand."
-      : blocker + " " + setup;
+      : [site?.issue, setup[type]].filter(Boolean).join(" ");
     const message = control("capacity-hint");
     if (message.textContent !== hint) message.textContent = hint;
     capacityPlace.hidden = !ready;
