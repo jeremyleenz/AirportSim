@@ -596,7 +596,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       mesh.path(route, .15, .032, paint);
     }
 
-    for (const edge of layout.exterior) {
+    for (const edge of layout.perimeter) {
       const {id, turn, fixed, spans} = edge;
       const alongX = !(turn % 2);
       const shell = new Mesh();

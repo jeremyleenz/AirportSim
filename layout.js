@@ -190,9 +190,11 @@ const airportLayouts = (() => {
       const index = pending.findIndex(([, spec]) => edges.some(edge => edge.id === spec.parent));
       if (index < 0) return {footprint, edges, wings, issue: "Attach each wing to a connected exterior wall."};
       const [[id, spec]] = pending.splice(index, 1);
-      const {fixed, turn, axis, from, to} = edges.find(edge => edge.id === spec.parent);
-      if (spec.from < from - 1e-8 || spec.to > to + 1e-8) {
-        return {footprint, edges, wings, issue: "Keep the wing's opening within the wall it connects to."};
+      const {fixed, turn, axis} = edges.find(edge => edge.id === spec.parent);
+      const connected = edges.filter(edge => edge.turn === turn && Math.abs(edge.fixed - fixed) <= 1e-8)
+        .reduce((sum, edge) => sum + Math.max(0, Math.min(edge.to, spec.to) - Math.max(edge.from, spec.from)), 0);
+      if (connected < 4 - 1e-8) {
+        return {footprint, edges, wings, issue: "Keep at least 4 m of the new floor connected to the terminal."};
       }
       if (!(spec.to - spec.from >= 4 - 1e-8 && spec.depth >= 3 - 1e-8)) {
         return {footprint, edges, wings, issue: "A wing needs 4 m of wall and at least 3 m of depth."};
@@ -224,6 +226,38 @@ const airportLayouts = (() => {
       edge.spans = spans;
     }
     return {footprint, edges, wings, issue: ""};
+  }
+
+  // Keep construction records and saved gate anchors intact. The visible
+  // perimeter combines neighbouring edges that lie on the same straight line.
+  function exteriorPerimeter(exterior) {
+    const perimeter = [];
+    for (const edge of exterior) {
+      if (!edge.spans.length) continue;
+      const touching = spans => spans.some(([a, b]) =>
+        edge.spans.some(([c, d]) => a <= d + 1e-8 && c <= b + 1e-8));
+      const joined = perimeter.filter(wall => wall.turn === edge.turn && Math.abs(wall.fixed - edge.fixed) <= 1e-8 &&
+        touching(wall.spans));
+      const parts = [...joined.flatMap(wall => wall.parts), edge];
+      parts.sort((a, b) => exterior.indexOf(a) - exterior.indexOf(b));
+      const spans = [];
+      for (const [from, to] of parts.flatMap(part => part.spans).sort((a, b) => a[0] - b[0])) {
+        if (spans.length && from <= spans.at(-1)[1] + 1e-8) spans.at(-1)[1] = Math.max(spans.at(-1)[1], to);
+        else spans.push([from, to]);
+      }
+      for (const wall of joined) perimeter.splice(perimeter.indexOf(wall), 1);
+      perimeter.push({...parts[0], wing: parts.length === 1 ? edge.wing : undefined,
+        parts, spans, from: spans[0][0], to: spans.at(-1)[1]});
+    }
+    return perimeter;
+  }
+
+  function perimeterWall(layout, id) {
+    return layout.perimeter.find(wall => wall.parts.some(edge => edge.id === id));
+  }
+
+  function exteriorOwner(wall, along) {
+    return wall.parts?.find(edge => edge.spans.some(([from, to]) => along >= from - 1e-8 && along <= to + 1e-8)) ?? wall;
   }
 
   function intersectionArea(a, b) {
@@ -283,11 +317,11 @@ const airportLayouts = (() => {
   }
 
   function gateWall(layout, gate) {
-    return layout.exterior.find(edge => edge.id === (gate.edgeId || exteriorIds[gate.turn]));
+    return perimeterWall(layout, gate.edgeId || exteriorIds[gate.turn]);
   }
 
   function gateAtEdge(edge, along) {
-    const {fixed, turn, id} = edge;
+    const {fixed, turn, id} = exteriorOwner(edge, along);
     const normal = fixed + outward(turn) * gateReach;
     return turn % 2 ? {x: normal, z: along, turn, edgeId: id}
       : {x: along, z: normal, turn, edgeId: id};
@@ -641,6 +675,7 @@ const airportLayouts = (() => {
     const proposed = wingGeometry(core, placements);
     const geometry = proposed.issue ? wingGeometry(core, {}) : proposed;
     const {footprint, edges: exterior, wings} = geometry;
+    const perimeter = exteriorPerimeter(exterior);
     const gateEntries = layout.gates.filter(available).map(gate => ({seating: "standard", turn: 0, ...located(gate)}));
     const originalTaxiway = airfield.taxiwayZ + backShift;
     const positions = gateEntries.map(entry => gateBlock(entry, terminalBounds, east, originalTaxiway, exterior, footprint));
@@ -671,7 +706,7 @@ const airportLayouts = (() => {
     }
     const cafe = makeCafe(placements, layout.cafeTables);
     const layoutWithAssets = {...layout,
-      placements, footprint, exterior, wings, wingProblem: proposed.issue, wingRoadShift, wingAirfieldShift,
+      placements, footprint, exterior, perimeter, wings, wingProblem: proposed.issue, wingRoadShift, wingAirfieldShift,
       baseline: {left: terminal.left, right: outerRight, back: terminal.back, front: terminal.front, runway},
       terminal: terminalBounds,
       entranceZ: entranceZ + frontShift, corridorZ: Math.max(corridorZ + frontShift, publicWall + .35),
@@ -792,7 +827,7 @@ const airportLayouts = (() => {
     const drawnRoom = {left: Math.min(start.x, end.x), right: Math.max(start.x, end.x),
       back: Math.min(start.z, end.z), front: Math.max(start.z, end.z)};
     if (rectInFootprint(layout.footprint, drawnRoom)) return null;
-    for (const edge of layout.exterior) {
+    for (const edge of layout.perimeter) {
       const {axis, turn, fixed, spans} = edge;
       const normal = axis === "x" ? ["left", "right"] : ["back", "front"];
       const along = axis === "x" ? ["back", "front"] : ["left", "right"];
@@ -802,7 +837,7 @@ const airportLayouts = (() => {
       const outer = normal[turn < 2 ? 0 : 1];
       const depth = (drawnRoom[outer] - fixed) * outward(turn);
       if (depth <= 1e-8 || !rectInFootprint(layout.footprint, {...drawnRoom, [outer]: fixed})) continue;
-      return {parent: edge.id, from, to, depth};
+      return {parent: exteriorOwner(edge, (from + to) / 2).id, from, to, depth};
     }
     return null;
   }
@@ -818,7 +853,7 @@ const airportLayouts = (() => {
     if (inFootprint(layout.footprint, alignedEnd.x, alignedEnd.z)) return null;
     const outwardSign = Math.sign(end[axis] - start[axis]);
     // Use the first perimeter crossed by the straight wall.
-    const edges = layout.exterior.filter(edge => edge.axis === axis && outward(edge.turn) === outwardSign &&
+    const edges = layout.perimeter.filter(edge => edge.axis === axis && outward(edge.turn) === outwardSign &&
       (edge.fixed - start[axis]) * outwardSign >= -1e-8 && (end[axis] - edge.fixed) * outwardSign > 1e-8)
       .sort((a, b) => Math.abs(a.fixed - start[axis]) - Math.abs(b.fixed - start[axis]));
     for (const edge of edges) {
@@ -831,7 +866,7 @@ const airportLayouts = (() => {
       // side if the chosen side would overshoot a corner.
       if (Math.abs(aimed - alongStart) < 4 && (alongStart + side * 4 < low || alongStart + side * 4 > high)) side *= -1;
       const alongEnd = Math.max(low, Math.min(high, alongStart + side * Math.max(4, Math.abs(aimed - alongStart))));
-      return {parent: edge.id, from: Math.min(alongStart, alongEnd), to: Math.max(alongStart, alongEnd),
+      return {parent: exteriorOwner(edge, (alongStart + alongEnd) / 2).id, from: Math.min(alongStart, alongEnd), to: Math.max(alongStart, alongEnd),
         depth: (end[axis] - edge.fixed) * outwardSign};
     }
     return null;
@@ -946,7 +981,7 @@ const airportLayouts = (() => {
     const wall = edge => {
       const {id, axis, fixed, from, to, spans} = edge;
       const middle = (from + to) / 2, horizontal = axis === "z";
-      return {...item(id, "wall", wallLabels[id] ?? "Wing exterior wall", horizontal ? middle : fixed,
+      return {...item(id, "wall", wallLabels[id] ?? wallLabels[exteriorIds[edge.turn]], horizontal ? middle : fixed,
         horizontal ? fixed : middle, horizontal ? to - from : .9, horizontal ? .9 : to - from),
         ...edge, spans};
     };
@@ -981,7 +1016,7 @@ const airportLayouts = (() => {
         ({...rotated(item(id, "toilets", label, x, frontZ, roomSize * roomCount + .25, roomSize + .45, -(roomSize - .3) / 2), turn, 4), hidden: true})),
       ...layout.restroomStalls.map(({id, blockId, label, x, frontZ, turn, roomSize}) =>
         ({...rotated(item(id, "stall", label, x, frontZ, roomSize, roomSize, -roomSize / 2), turn, 4), blockId, roomSize})),
-      ...layout.exterior.filter(edge => edge.spans.length).map(wall),
+      ...layout.perimeter.map(wall),
       {...item("runway", "runway", "Runway 09 / 27", 0, airfield.runwayZ, 102, 15.5), axis: "z", ground: true, originZ: baseline.runway},
       {...item("taxiway", "taxiway", "Main taxiway", 0, airfield.taxiwayZ, 99, 6.7), axis: "z", ground: true},
       ...[["west", airfield.westLinkX], ["east", airfield.eastLinkX]].map(([side, x]) => ({...item("taxi-link-" + side,
@@ -1019,6 +1054,13 @@ const airportLayouts = (() => {
     const zAt = (back, front) => ({left: x, right: x, back, front, originZ: z, margin: 1.1});
     const xAt = (left, right, margin = .85) => ({left, right, back: z, front: z, originZ: z, margin});
     const {backShift} = layout.airfield;
+    if (item.parts?.length > 1) {
+      const areas = item.parts.map(edge => placementArea({...item, ...edge, parts: undefined}, layout));
+      return {
+        left: Math.max(...areas.map(area => area.left)), right: Math.min(...areas.map(area => area.right)),
+        back: Math.max(...areas.map(area => area.back)), front: Math.min(...areas.map(area => area.front)),
+      };
+    }
     if (item.wing) {
       const wing = layout.wings.find(({id}) => id === item.wing);
       const {rect, turn} = wing, sign = outward(item.turn);
@@ -1026,11 +1068,6 @@ const airportLayouts = (() => {
       const sideWall = item.turn % 2 !== turn % 2;
       const minSize = sideWall ? 4 : 3;
       const bounds = item.axis === "x" ? [-72, 72] : [-35, 62];
-      if (sideWall) {
-        const parent = layout.exterior.find(edge => edge.id === wing.spec.parent);
-        bounds[0] = Math.max(bounds[0], parent.from);
-        bounds[1] = Math.min(bounds[1], parent.to);
-      }
       if (sign < 0) bounds[1] = Math.min(bounds[1], dimension[1] - minSize);
       else bounds[0] = Math.max(bounds[0], dimension[0] + minSize);
       return item.axis === "x" ? xAt(...bounds) : zAt(...bounds);
@@ -1160,6 +1197,14 @@ const airportLayouts = (() => {
   }
 
   function movePlacement(layout, item, position) {
+    if (item.parts?.length > 1) {
+      let placements = layout.placements;
+      for (const edge of item.parts) {
+        // Each rectangle keeps its own attachment coordinates in the save.
+        placements = movePlacement({...layout, placements}, {...item, ...edge, parts: undefined}, position);
+      }
+      return placements;
+    }
     if (item.wing) {
       const spec = layout.placements[item.wing];
       const wing = layout.wings.find(({id}) => id === item.wing);
@@ -1874,7 +1919,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    perimeterWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

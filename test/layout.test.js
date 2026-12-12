@@ -926,21 +926,53 @@ test("loose tables serve a reachable café or supply ordinary seats near a gate"
   assert.equal(closed.sharedSeats.filter(seat => seat.tableId === near || seat.tableId === far).length, 4);
 });
 
-test("the wing resize grid can align exactly with the shell without exceeding its parent wall", () => {
+test("flush exterior walls select, render and resize as one wall", () => {
   const initial = plan({}, {"wing-1": {parent: "wall-front", from: -37.5, to: -23, depth: 8}});
   const {layout} = initial;
   const wall = planningItems(layout).find(item => item.id === "wing-1-west");
   const {left, right} = airportLayouts.placementArea(wall, layout);
-  assert.equal(left, layout.terminal.left);
-  const x = airportLayouts.snapWingCoordinate(wall.x - .6, wall.x, .6, left, right);
+  const x = airportLayouts.snapWingCoordinate(wall.x - .6, wall.x, .6, left, right, [layout.terminal.left]);
   assert.equal(x, layout.terminal.left);
   const flush = plan({}, movePlacement(layout, wall, {x, z: wall.z}));
   assert.equal(placementProblem(flush.layout), "");
-  assert.equal(flush.layout.exterior.find(edge => edge.id === "wing-1-west").fixed,
-    flush.layout.exterior.find(edge => edge.id === "wall-west").fixed);
-  assert.equal(readPlacements({}, flush.placements)["wing-1"].from, x);
+  const merged = airportLayouts.perimeterWall(flush.layout, "wing-1-west");
+  assert.equal(merged.id, "wall-west");
+  assert.equal(merged.spans.length, 1);
+  assert.equal(merged.spans[0][0], layout.terminal.back);
+  assert.equal(merged.spans[0][1], layout.terminal.front + 8);
+  assert.ok(!planningItems(flush.layout).some(item => item.id === "wing-1-west"));
+  const scene = createAirport(flush.layout).gateConnections(true);
+  assert.ok(scene.some(model => model.stationId === "wall-west"));
+  assert.ok(!scene.some(model => model.stationId === "wing-1-west"));
+
+  const widened = plan({}, move({}, flush.placements, "wall-west", {x: x - .6}));
+  assert.equal(placementProblem(widened.layout), "");
+  const restored = plan({}, readPlacements({}, widened.placements));
+  assert.equal(restored.layout.terminal.left, x - .6);
+  assert.equal(restored.layout.wings[0].rect.left, x - .6);
+  assert.equal(restored.layout.wings[0].rect.right, -23);
+  assert.equal(airportLayouts.perimeterWall(restored.layout, "wing-1-west").id, "wall-west");
+
+  const room = airportLayouts.wingFromRoom(flush.layout, {x: -33, z: 26.5}, {x: -44, z: 34.5});
+  assert.equal(room.parent, "wing-1-west");
+  assert.equal(placementProblem(plan({}, {...flush.placements, "wing-2": room}).layout), "");
   // Exact bounds also take precedence over the independent half-metre grid used when drawing a wing.
-  assert.equal(airportLayouts.snapWingCoordinate(-37.91, 0, .5, left, -10), left);
+  assert.equal(airportLayouts.snapWingCoordinate(-37.91, 0, .5, x, -10), x);
+});
+
+test("a terminal extension can grow past the corner of its connecting wall", () => {
+  const placements = {"wing-1": {parent: "wall-east", from: 12, to: 24, depth: 12}};
+  const base = plan({}, placements);
+  assert.equal(placementProblem(base.layout), "");
+  const grown = plan({}, move({}, placements, "wing-1-front", {z: 33}));
+  assert.equal(placementProblem(grown.layout), "");
+  assert.equal(grown.layout.terminal.front, base.layout.terminal.front);
+  assert.equal(grown.layout.wings[0].rect.front, 33);
+  assert.ok(grown.layout.assets.road.z > base.layout.assets.road.z);
+  assert.equal(readPlacements({}, grown.placements)["wing-1"].to, 33);
+
+  const detached = plan({}, move({}, grown.placements, "wing-1-back", {z: 26}));
+  assert.match(placementProblem(detached.layout), /at least 4 m.*connected/);
 });
 
 test("wall and room drawings create connected wings when they cross the shell", () => {
