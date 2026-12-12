@@ -903,3 +903,42 @@ test("a wing keeps the entrance clear and closes off a security bypass before ap
   bypass["partition-1"] = {...bypass["partition-1"], x: initial.layout.terminal.left - 10};
   assert.equal(placementProblem(plan({}, bypass).layout), "");
 });
+
+test("loose tables serve a reachable café or supply ordinary seats near a gate", () => {
+  const near = "unit-cafe-1", far = "unit-cafe-2";
+  const placements = {"wall-west": {x: -45, z: 17}, [near]: {x: -37, z: 22, turn: 1}, [far]: {x: -40, z: 16, turn: 2}};
+  function seats(changes = {}) {
+    const layout = plan({}, {...placements, ...changes}).layout;
+    assert.equal(placementProblem(layout), "");
+    return createPassengerFlow(createAirport(layout)).create();
+  }
+  const flow = seats();
+  assert.equal(flow.cafe.filter(seat => seat.tableId === near).length, 2);
+  assert.equal(flow.cafe.some(seat => seat.tableId === far), false);
+  const generalSeats = flow.sharedSeats.filter(seat => seat.tableId === far);
+  assert.equal(generalSeats.length, 2);
+  assert.ok(generalSeats.every(seat => flow.boarding[0].spots.chairs.includes(seat)));
+  const separated = seats({"partition-1": {x: -35.25, z: 17, endX: -35.25, endZ: 28.91}});
+  assert.equal(separated.cafe.some(seat => seat.tableId === near), false);
+  assert.equal(separated.sharedSeats.filter(seat => seat.tableId === near).length, 2);
+  const closed = seats({cafe: {x: -25, z: 22.9, removed: true}});
+  assert.equal(closed.cafe.length, 0);
+  assert.equal(closed.sharedSeats.filter(seat => seat.tableId === near || seat.tableId === far).length, 4);
+});
+
+test("the wing resize grid can align exactly with the shell without exceeding its parent wall", () => {
+  const initial = plan({}, {"wing-1": {parent: "wall-front", from: -37.5, to: -23, depth: 8}});
+  const {layout} = initial;
+  const wall = planningItems(layout).find(item => item.id === "wing-1-west");
+  const {left, right} = airportLayouts.placementArea(wall, layout);
+  assert.equal(left, layout.terminal.left);
+  const x = airportLayouts.snapWingCoordinate(wall.x - .6, wall.x, .6, left, right);
+  assert.equal(x, layout.terminal.left);
+  const flush = plan({}, movePlacement(layout, wall, {x, z: wall.z}));
+  assert.equal(placementProblem(flush.layout), "");
+  assert.equal(flush.layout.exterior.find(edge => edge.id === "wing-1-west").fixed,
+    flush.layout.exterior.find(edge => edge.id === "wall-west").fixed);
+  assert.equal(readPlacements({}, flush.placements)["wing-1"].from, x);
+  // Exact bounds also take precedence over the independent half-metre grid used when drawing a wing.
+  assert.equal(airportLayouts.snapWingCoordinate(-37.91, 0, .5, left, -10), left);
+});

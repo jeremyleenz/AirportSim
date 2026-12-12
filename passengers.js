@@ -340,6 +340,9 @@ function createPassengerFlow(airport) {
   function leaveCafePath(person) {
     if (person.zone === "cafe") return cafeExit(person.spot);
     const {points, index} = person.route;
+    if (person.spot?.freestanding) {
+      return index >= points.length - 1 ? cafeExit(person.spot) : [];
+    }
     const door = points.length - 4;
     return index > door ? points.slice(door, index).reverse() : points.slice(index, door);
   }
@@ -373,11 +376,12 @@ function createPassengerFlow(airport) {
     if (person.zone === "cafe" || person.index * 11 % 19 >= 8 || now < (person.cafeAt ?? 0)) return false;
     person.cafeAt = now + 12 + person.index % 19;
     if (now >= deadline) return false;
-    const spot = availableSpot(person, flow.cafe, 3);
+    const spot = availableSpot(person, flow.cafe.filter(seat => seat.airside !== false), 3);
     if (!spot) return false;
     const access = seatExit(person);
     const [x] = access.at(-1) ?? person.position;
-    const path = [...access, point(x, cafeCorridorZ), ...cafeExit(spot).reverse(), spot.position];
+    const path = [...access, ...(spot.freestanding ? [] : [point(x, cafeCorridorZ)]),
+      ...cafeExit(spot).reverse(), spot.position];
     const reachedAt = now + travelTime(person.position, path);
     if (reachedAt + 3 >= deadline - cafeReturnTime(flight, spot)) return false;
     leaveSpot(person);
@@ -429,7 +433,7 @@ function createPassengerFlow(airport) {
       }
       return;
     }
-    const spot = reserve(person, flow.sharedSeats, 7) || reserve(person, flow.guestSeats, 7);
+    const spot = reserve(person, flow.sharedSeats.filter(seat => seat.airside !== false), 7) || reserve(person, flow.guestSeats, 7);
     if (spot) {
       walkToSeat(person, spot, spot.gate === undefined ? "sharedSeats" : "otherGate");
     } else startStroll(person);

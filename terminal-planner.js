@@ -423,6 +423,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function paint(message = "", rejected = false) {
     if (drawnDraft !== draft) {
+      const airport = createAirport(draft.layout);
+      draft.cafeTableIds ??= new Set(airport.terminalPaths.cafeSeats.map(seat => seat.tableId).filter(Boolean));
       placedItems = airportLayouts.itemsInArea(draft.layout, grounds);
       activeIds = new Set(placedItems.map(item => item.id));
       for (const button of areas.children) button.setAttribute("aria-pressed", String((button.dataset.area === "grounds") === grounds));
@@ -439,7 +441,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         return (item.stand ? [item, item.stand] : [item]).map(area =>
           ({mesh: footprint(area), x: item.x, z: item.z, stationId: item.id, pickOnly: true}));
       });
-      airportObjects = [...createAirport(draft.layout).terminalScene({editing: true}), ...pickups];
+      airportObjects = [...airport.terminalScene({editing: true}), ...pickups];
       drawnDraft = draft;
     }
     selected = pending?.item ?? grab?.item ?? placedItems.find(item => item.id === selectedId);
@@ -543,6 +545,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         "Choose the first corner · " + (wallTool.kind === "room" ? "$180/m" : "$" + airportLayouts.finishes[material].price + "/m²"))
       : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · $180/m")
       : demolish ? "Select items to remove"
+      : selected?.type === "cafe" ? (draft.cafeTableIds.has(selected.id) ? "Café seating" : "Shared seating") + " · Select again to pick up"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
       : !tray.hidden ? "" : grounds ? "Select outdoor equipment · Assets to locate or build"
       : "Select an item · Drag anywhere to pan";
@@ -799,7 +802,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   function wallCandidate(value) {
     const {axis, x, z} = selected;
     const {left, right, back, front} = placementArea(selected, draft.layout);
-    const coord = axis === "x" ? snap(value, x, gridStepX, left, right) : snap(value, z, gridStepZ, back, front);
+    const origin = selected[axis], step = axis === "x" ? gridStepX : gridStepZ;
+    const [min, max] = axis === "x" ? [left, right] : [back, front];
+    const parallel = selected.wing ? draft.layout.exterior
+      .filter(edge => edge.id !== selected.id && edge.turn === selected.turn && edge.spans.length)
+      .map(edge => edge.fixed) : [];
+    const coord = selected.wing ? airportLayouts.snapWingCoordinate(value, origin, step, min, max, parallel)
+      : snap(value, origin, step, min, max);
     if (wallPreview?.edge?.[axis] === coord) return wallPreview;
     const delta = coord - selected[axis];
     const candidate = Math.abs(delta) < 1e-8 ? draft : candidateAt({x, z, [axis]: coord});
@@ -954,14 +963,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const along = contact[edge.axis === "x" ? "z" : "x"];
     const span = closestWallSpan(edge, along);
     if (span[1] - span[0] < 4) return;
-    return {along: snap(along, 0, .5, ...span), span};
+    return {along: airportLayouts.snapWingCoordinate(along, 0, .5, ...span), span};
   }
 
   function wingAt(point) {
     const {start, edge, id} = wallTool;
     if (!start) return {detail: "Choose the first corner on the wall"};
     const contact = projectPoint(point);
-    const along = snap(contact[edge.axis === "x" ? "z" : "x"], 0, .5, ...start.span);
+    const along = airportLayouts.snapWingCoordinate(contact[edge.axis === "x" ? "z" : "x"], 0, .5, ...start.span);
     const from = Math.min(along, start.along), to = Math.max(along, start.along);
     const sign = edge.turn < 2 ? -1 : 1;
     const depth = Math.round((contact[edge.axis] - edge.fixed) * sign * 2) / 2;

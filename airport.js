@@ -169,30 +169,69 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
   const sharedSeats = sharedBenches.flatMap(({x, z, turn = 0, aisleX = x - 1.95}) => benchSeats(x, z, 0, aisleX, turn));
   const chairs = layout.fixtures.filter(item => item.variant === "chair");
-  if (chairs.length) {
-    const screened = airportLayouts.walkingMap(layout, {screeningClosed: true});
-    for (const chair of chairs) {
-      const {x,z} = localPoint(chair, 0, chair.approach);
+  const looseTables = cafeTables.filter(table => !table.parent);
+  const screened = chairs.length || looseTables.length ? airportLayouts.walkingMap(layout, {screeningClosed: true}) : null;
+  const gateDoors = gates.map(gate => gatePoint(gate, gateDoor, gateBack + .4));
+  const walksFromGate = screened ? gateDoors.map(door => screened.routesFrom(door)) : [];
+
+  function tableSeat({id, x, z, turn = 0}, side) {
+    const [dx, dz] = rotateOffset(0, .91 * side, turn);
+    return {tableId: id, position: [x + dx, floor + .03, z + dz],
+      angle: (side > 0 ? Math.PI : 0) + turn * Math.PI / 2, seated: true};
+  }
+
+  function reachesCafe(table, {x, z}) {
+    if (cafe.removed) return false;
+    const [across, forward] = rotateOffset(table.x - cafe.x, table.z - cafe.z, -(cafe.turn ?? 0));
+    const edge = cafe.width / 2 - .35;
+    const target = localPoint(cafe, Math.max(-edge, Math.min(edge, across)), Math.max(-1.6, Math.min(3.5, forward)));
+    const destination = [target.x, floor, target.z];
+    const start = [x, floor, z];
+    // Nearby tables around a solid wall or across screening don't extend the café.
+    const cafeSeatingReach = 6;
+    if (Math.hypot(target.x - x, target.z - z) > cafeSeatingReach || !screened.open(destination)) return false;
+    const route = screened.route(start, destination);
+    let previous = start, distance = 0;
+    for (const next of route) {
+      distance += Math.hypot(next[0] - previous[0], next[2] - previous[2]);
+      previous = next;
+    }
+    return route.length > 0 && distance <= cafeSeatingReach;
+  }
+
+  for (const chair of chairs) {
+    const {x, z} = localPoint(chair, 0, chair.approach);
+    const access = [x, floor, z];
+    // A freestanding seat can serve a nearby gate without belonging to its block.
+    const nearby = gateDoors.flatMap((door, index) =>
+      Math.hypot(door[0] - x, door[2] - z) <= 15 && walksFromGate[index](access).length ? [index] : []);
+    sharedSeats.push({id: chair.id, position: [chair.x, floor, chair.z], angle: (chair.turn ?? 0)*Math.PI/2,
+      seated: true, access: [access], nearby});
+  }
+
+  const extraCafeSeats = [];
+  for (const table of looseTables) {
+    const approaches = [-1, 1].map(side => [[0, side * 1.45], [-.85, side * .91], [.85, side * .91]]
+      .map(([x, z]) => localPoint(table, x, z))
+      .find(({x, z}) => screened.open([x, floor, z])));
+    const cafeTable = approaches.some(approach => approach && reachesCafe(table, approach));
+    for (const [index, approach] of approaches.entries()) {
+      if (!approach) continue;
+      const {x, z} = approach;
       const access = [x, floor, z];
-      // A freestanding seat can serve a nearby gate without belonging to its block.
-      const nearby = gates.flatMap((gate, index) => {
-        const door = gatePoint(gate, gateDoor, gateBack + .4);
-        return Math.hypot(door[0]-x, door[2]-z) <= 15 && screened.route(access, door).length ? [index] : [];
-      });
-      sharedSeats.push({id: chair.id, position: [chair.x, floor, chair.z], angle: (chair.turn ?? 0)*Math.PI/2,
-        seated: true, access: [access], nearby});
+      const reachable = walksFromGate.flatMap((route, gate) => route(access).length ? [gate] : []);
+      const seat = {...tableSeat(table, index ? 1 : -1), access: [access], freestanding: true, airside: reachable.length > 0};
+      if (cafeTable) extraCafeSeats.push(seat);
+      else {
+        seat.nearby = reachable.filter(gate => Math.hypot(gateDoors[gate][0] - x, gateDoors[gate][2] - z) <= 15);
+        sharedSeats.push(seat);
+      }
     }
   }
-  const cafeSeats = cafeTables.flatMap(({x, z, turn = 0, parent}) => [-1, 1].map(side => {
-    const [dx, dz] = rotateOffset(0, .91 * side, turn);
-    const seat = {position: [x + dx, floor + .03, z + dz], angle: (side > 0 ? Math.PI : 0) + turn * Math.PI / 2, seated: true};
-    if (!parent) {
-      if (turn % 2) {
-        const aisleX = x + Math.sign(dx) * 1.45;
-        return {...seat, access: [[aisleX, floor, z], [aisleX, floor, z - 1], [aisleX, floor, 17.7]]};
-      }
-      return {...seat, aisleZ: z + (turn === 2 ? -side : side) * 1.45};
-    }
+
+  const cafeSeats = cafeTables.filter(table => table.parent).flatMap(table => [-1, 1].map(side => {
+    const {turn = 0} = table;
+    const seat = tableSeat(table, side);
     // The counter, table rows and access aisle all use the same local frame.
     const facing = turn === cafe.turn ? side : -side;
     const aisle = localPoint(cafe, cafe.width / 2 + .46, facing > 0 ? 3.85 : -1.4);
@@ -201,7 +240,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       return {...seat, access: [[aisle.x, floor, seat.position[2]], [aisle.x, floor, endZ], [aisle.x, floor, 17.7]]};
     }
     return {...seat, aisleZ: aisle.z, doorX: aisle.x};
-  })).concat(shops.flatMap(({x, z, turn = 0}) => [-1.15, 1.15].map(offset => {
+  })).concat(extraCafeSeats, shops.flatMap(({x, z, turn = 0}) => [-1.15, 1.15].map(offset => {
     const [dx, dz] = rotateOffset(offset, 1.5, turn);
     const [ax, az] = rotateOffset(offset, 2.05, turn);
     // Approach from the counter side before turning into the main concourse aisle.
@@ -671,7 +710,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
     for (const {rect: {left, right, back, front}} of layout.wings) {
       const x = (left + right) / 2, z = (back + front) / 2;
-      mesh.box(x, .031, z, right - left, .75, front - back, "#bdc9c1");
+      mesh.box(x, .031, z, right - left + .1, .75, front - back + .1, "#bdc9c1");
+      mesh.box(x, .46, z, right - left + .4, .32, front - back + .34, "#ecede1");
       mesh.rect(x, floor + .012, z, right - left, front - back, "#e4e9dd");
       for (let seam = left + 1.9; seam < right; seam += 1.9) {
         mesh.rect(seam, floor + .013, z, .032, front - back, "#c5cec6");

@@ -191,8 +191,12 @@ const airportLayouts = (() => {
       if (index < 0) return {footprint, edges, wings, issue: "Attach each wing to a connected exterior wall."};
       const [[id, spec]] = pending.splice(index, 1);
       const {fixed, turn, axis, from, to} = edges.find(edge => edge.id === spec.parent);
-      if (!(spec.from >= from - 1e-8 && spec.to <= to + 1e-8 && spec.to - spec.from >= 4 - 1e-8 &&
-          spec.depth >= 3 - 1e-8)) return {footprint, edges, wings, issue: "A wing needs 4 m of wall and at least 3 m of depth."};
+      if (spec.from < from - 1e-8 || spec.to > to + 1e-8) {
+        return {footprint, edges, wings, issue: "Keep the wing's opening within the wall it connects to."};
+      }
+      if (!(spec.to - spec.from >= 4 - 1e-8 && spec.depth >= 3 - 1e-8)) {
+        return {footprint, edges, wings, issue: "A wing needs 4 m of wall and at least 3 m of depth."};
+      }
       const tip = fixed + outward(turn) * spec.depth;
       const [low, high] = [Math.min(fixed, tip), Math.max(fixed, tip)];
       const rect = axis === "x" ? {left: low, right: high, back: spec.from, front: spec.to}
@@ -951,6 +955,15 @@ const airportLayouts = (() => {
     return planningItems(layout).filter(item => !item.hidden && Boolean(item.ground && !item.stand) === grounds);
   }
 
+  function snapWingCoordinate(value, origin, step, min, max, walls = []) {
+    const target = Math.max(min, Math.min(max, value));
+    const aligned = [min, max, ...walls].filter(wall => wall >= min && wall <= max &&
+      Math.abs(wall - target) <= step / 2);
+    if (aligned.length) return aligned.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0];
+    const grid = origin + Math.round((target - origin) / step) * step;
+    return Math.max(min, Math.min(max, Number(grid.toFixed(5))));
+  }
+
   function placementArea(item, layout) {
     const {id, type, x, z, width, depth, offsetX, offsetZ} = item;
     const {terminal, baseline, security, baggageClaim} = layout;
@@ -961,10 +974,16 @@ const airportLayouts = (() => {
       const wing = layout.wings.find(({id}) => id === item.wing);
       const {rect, turn} = wing, sign = outward(item.turn);
       const dimension = item.axis === "x" ? [rect.left, rect.right] : [rect.back, rect.front];
-      const minSize = (item.turn % 2) === (turn % 2) ? 3 : 4;
+      const sideWall = item.turn % 2 !== turn % 2;
+      const minSize = sideWall ? 4 : 3;
       const bounds = item.axis === "x" ? [-72, 72] : [-35, 62];
-      if (sign < 0) bounds[1] = dimension[1] - minSize;
-      else bounds[0] = dimension[0] + minSize;
+      if (sideWall) {
+        const parent = layout.exterior.find(edge => edge.id === wing.spec.parent);
+        bounds[0] = Math.max(bounds[0], parent.from);
+        bounds[1] = Math.min(bounds[1], parent.to);
+      }
+      if (sign < 0) bounds[1] = Math.min(bounds[1], dimension[1] - minSize);
+      else bounds[0] = Math.max(bounds[0], dimension[0] + minSize);
       return item.axis === "x" ? xAt(...bounds) : zAt(...bounds);
     }
     switch (id) {
@@ -1806,7 +1825,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();
