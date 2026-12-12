@@ -788,6 +788,55 @@ const airportLayouts = (() => {
     return best;
   }
 
+  function wingFromRoom(layout, start, end) {
+    const drawnRoom = {left: Math.min(start.x, end.x), right: Math.max(start.x, end.x),
+      back: Math.min(start.z, end.z), front: Math.max(start.z, end.z)};
+    if (rectInFootprint(layout.footprint, drawnRoom)) return null;
+    for (const edge of layout.exterior) {
+      const {axis, turn, fixed, spans} = edge;
+      const normal = axis === "x" ? ["left", "right"] : ["back", "front"];
+      const along = axis === "x" ? ["back", "front"] : ["left", "right"];
+      const [from, to] = along.map(key => drawnRoom[key]);
+      if (!spans.some(([a, b]) => from >= a - 1e-8 && to <= b + 1e-8)) continue;
+      if (drawnRoom[normal[0]] > fixed + 1e-8 || drawnRoom[normal[1]] < fixed - 1e-8) continue;
+      const outer = normal[turn < 2 ? 0 : 1];
+      const depth = (drawnRoom[outer] - fixed) * outward(turn);
+      if (depth <= 1e-8 || !rectInFootprint(layout.footprint, {...drawnRoom, [outer]: fixed})) continue;
+      return {parent: edge.id, from, to, depth};
+    }
+    return null;
+  }
+
+  function wingFromWall(layout, start, end, axis) {
+    const startInside = inFootprint(layout.footprint, start.x, start.z);
+    const endInside = inFootprint(layout.footprint, end.x, end.z);
+    if (!startInside && endInside) [start, end] = [end, start];
+    else if (!startInside) return null;
+    const along = axis === "x" ? "z" : "x";
+    const alongStart = start[along];
+    const alignedEnd = {...end, [along]: alongStart};
+    if (inFootprint(layout.footprint, alignedEnd.x, alignedEnd.z)) return null;
+    const outwardSign = Math.sign(end[axis] - start[axis]);
+    // Use the first perimeter crossed by the straight wall.
+    const edges = layout.exterior.filter(edge => edge.axis === axis && outward(edge.turn) === outwardSign &&
+      (edge.fixed - start[axis]) * outwardSign >= -1e-8 && (end[axis] - edge.fixed) * outwardSign > 1e-8)
+      .sort((a, b) => Math.abs(a.fixed - start[axis]) - Math.abs(b.fixed - start[axis]));
+    for (const edge of edges) {
+      const span = edge.spans.find(([from, to]) => alongStart >= from - 1e-8 && alongStart <= to + 1e-8);
+      if (!span) continue;
+      const [low, high] = span;
+      const aimed = snapWingCoordinate(end[along], 0, .5, low, high);
+      let side = Math.sign(aimed - alongStart) || 1;
+      // A perpendicular stroke uses 4 m of width. Start it on the other
+      // side if the chosen side would overshoot a corner.
+      if (Math.abs(aimed - alongStart) < 4 && (alongStart + side * 4 < low || alongStart + side * 4 > high)) side *= -1;
+      const alongEnd = Math.max(low, Math.min(high, alongStart + side * Math.max(4, Math.abs(aimed - alongStart))));
+      return {parent: edge.id, from: Math.min(alongStart, alongEnd), to: Math.max(alongStart, alongEnd),
+        depth: (end[axis] - edge.fixed) * outwardSign};
+    }
+    return null;
+  }
+
   function drawRoom(layout, start, end, material) {
     const x = Math.min(start.x, end.x), z = Math.min(start.z, end.z);
     const endX = Math.max(start.x, end.x), endZ = Math.max(start.z, end.z);
@@ -1825,7 +1874,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

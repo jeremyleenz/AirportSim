@@ -24,7 +24,7 @@ To start with an open floor, choose **Remove → Clear interior**. The exterior 
 
 **Rotate** or **R** picks up the item and turns it 90° each time. Place it on the map, use **Keep position** or **Enter** to confirm a valid turn in place, or press **Esc** to cancel. Rotation and movement together count as one undo step. Check-in desks and security lanes turn with their queues. Leave space for passengers to enter and exit each line. Sideways security lanes need a wide gap between neighbouring queues.
 
-Choose **Add wing** on an exterior wall and drag from the wall to the opposite corner. You can also tap the two corners. Build off another wing to extend the shape. You can resize exposed wing walls with the same handles and snap them flush with adjoining walls, place gates where they have clearance, and remove an empty wing from its wall controls. The preview shows construction cost and any road or airfield moves. Each addition is one undoable edit.
+To extend the terminal, use **Walls → Wall** or **Walls → Room** and draw across an exterior wall. The part outside becomes a wing. A straight wall stroke creates a 4 m wide wing. Drawing a room lets you set both dimensions. You can also select an exterior wall and choose **Add wing** to drag it out directly. Wing walls use the same resize handles and can snap flush with adjoining walls. The preview shows the cost and any road or airfield moves.
 
 Standalone tables count as café seating when passengers can reach the café within a short walk. Elsewhere they count as shared seating. Select a table to see its current use.
 

@@ -942,3 +942,30 @@ test("the wing resize grid can align exactly with the shell without exceeding it
   // Exact bounds also take precedence over the independent half-metre grid used when drawing a wing.
   assert.equal(airportLayouts.snapWingCoordinate(-37.91, 0, .5, left, -10), left);
 });
+
+test("wall and room drawings create connected wings when they cross the shell", () => {
+  const base = plan({}, {});
+  const {layout} = base;
+  const {wingFromRoom, wingFromWall} = airportLayouts;
+  const inside = {x: 23, z: 11}, outside = {x: 43, z: 23};
+  const room = wingFromRoom(layout, inside, outside);
+  assert.equal(room.parent, "wall-east");
+  assert.equal(room.from, 11);
+  assert.equal(room.to, 23);
+  assert.ok(Math.abs(room.depth - 17.95) < 1e-8);
+  assert.deepEqual(wingFromRoom(layout, outside, inside), room);
+  const built = plan({}, {"wing-1": room});
+  assert.equal(placementProblem(built.layout), "");
+  assert.equal(constructionCost(base, built), 47388);
+  assert.equal(wingFromRoom(layout, inside, {x: 25, z: 14}), null);
+  assert.equal(wingFromRoom(layout, {x: 27, z: 11}, outside), null);
+
+  const from = {x: 21, z: 13}, to = {x: 34, z: 13};
+  const wall = wingFromWall(layout, from, to, "x");
+  assert.equal(wall.parent, "wall-east");
+  assert.equal(wall.to - wall.from, 4);
+  assert.deepEqual(wingFromWall(layout, to, from, "x"), wall);
+  assert.equal(placementProblem(plan({}, {"wing-1": wall}).layout), "");
+  assert.equal(wingFromWall(layout, from, {x: 24, z: 13}, "x"), null);
+  assert.equal(wingFromWall(layout, {x: 26, z: 13}, to, "x"), null);
+});

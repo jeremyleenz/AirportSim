@@ -143,7 +143,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function draw() {
     // Build at most one new scene per frame, even with high-frequency pointer events.
-    if ((wallTool?.resize || wallTool?.kind === "door" || wallTool?.kind === "wing" && !wallPreview?.issue) && wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
+    if ((wallTool?.resize || wallTool?.kind === "door" || wallPreview?.wing && !wallPreview.issue) && wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
@@ -537,13 +537,14 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const hint = wallTool?.resize ? (["exterior", "center"].includes(wallTool.part)
       ? "Click where the wall should go · Esc to cancel" : "Click where the wall should end · Esc to cancel")
       : wallTool?.kind === "wing" ? (wallTool.start ? "Choose the opposite corner outside the wall"
-        : "Drag from the wall or choose two corners · $220/m²")
+        : "Drag from an exterior wall or tap two corners · $220/m²")
       : grab ? placementHint()
       : wallTool?.kind === "door" ? "Choose a wall for the door · $900"
       : wallTool?.kind === "floor" && material === "lift" ? "Tap a finish to lift it"
       : wallTool?.kind === "room" || wallTool?.kind === "floor" ? (wallTool.start ? "Choose the opposite corner" :
-        "Choose the first corner · " + (wallTool.kind === "room" ? "$180/m" : "$" + airportLayouts.finishes[material].price + "/m²"))
-      : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · $180/m")
+        (wallTool.kind === "room" ? "Choose the first corner · Draw across an exterior wall to add a wing"
+          : "Choose the first corner · $" + airportLayouts.finishes[material].price + "/m²"))
+      : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · Draw outward to add a wing")
       : demolish ? "Select items to remove"
       : selected?.type === "cafe" ? (draft.cafeTableIds.has(selected.id) ? "Café seating" : "Shared seating") + " · Select again to pick up"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
@@ -966,23 +967,30 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     return {along: airportLayouts.snapWingCoordinate(along, 0, .5, ...span), span};
   }
 
-  function wingAt(point) {
-    const {start, edge, id} = wallTool;
-    if (!start) return {detail: "Choose the first corner on the wall"};
-    const contact = projectPoint(point);
-    const along = airportLayouts.snapWingCoordinate(contact[edge.axis === "x" ? "z" : "x"], 0, .5, ...start.span);
-    const from = Math.min(along, start.along), to = Math.max(along, start.along);
+  function previewWing({parent, from, to, depth}) {
+    const edge = draft.layout.exterior.find(edge => edge.id === parent);
     const sign = edge.turn < 2 ? -1 : 1;
-    const depth = Math.round((contact[edge.axis] - edge.fixed) * sign * 2) / 2;
     const far = edge.fixed + depth * sign;
     const rect = edge.axis === "x" ? {left: Math.min(far, edge.fixed), right: Math.max(far, edge.fixed), back: from, front: to}
       : {left: from, right: to, back: Math.min(far, edge.fixed), front: Math.max(far, edge.fixed)};
     const preview = {rectangle: true, start: {x: rect.left, z: rect.back}, end: {x: rect.right, z: rect.front}};
-    if (to - from < 4 || depth < 3) return {...preview, issue: "Drag outward. A wing needs at least 4 m of wall and 3 m of depth."};
-    if (wallPreview?.from === from && wallPreview?.to === to && wallPreview?.depth === depth) return wallPreview;
-    const candidate = plan(draft.upgrades, {...draft.placements, [id]: {parent: edge.id, from, to, depth}});
-    return {...preview, from, to, depth, candidate, issue: draftProblem(candidate.layout),
+    if (to - from < 4 || depth < 3) return {...preview, issue: "A wing needs at least 4 m of wall and 3 m of depth."};
+    if (wallPreview?.parent === parent && wallPreview.from === from && wallPreview.to === to && wallPreview.depth === depth) return wallPreview;
+    const id = wallTool.kind === "wing" ? wallTool.id : nextNumber("wing-");
+    const candidate = plan(draft.upgrades, {...draft.placements, [id]: {parent, from, to, depth}});
+    return {...preview, parent, from, to, depth, candidate, issue: draftProblem(candidate.layout),
+      wing: id + "-" + ["back", "west", "front", "east"][edge.turn],
       detail: [wingSize(rect), relocationHint(candidate)].filter(Boolean).join(" · ")};
+  }
+
+  function wingAt(point) {
+    const {start, edge} = wallTool;
+    if (!start) return {detail: "Choose the first corner on the wall"};
+    const contact = projectPoint(point);
+    const along = airportLayouts.snapWingCoordinate(contact[edge.axis === "x" ? "z" : "x"], 0, .5, ...start.span);
+    const sign = edge.turn < 2 ? -1 : 1;
+    const depth = Math.round((contact[edge.axis] - edge.fixed) * sign * 2) / 2;
+    return previewWing({parent: edge.id, from: Math.min(along, start.along), to: Math.max(along, start.along), depth});
   }
 
   control("remove-wing").addEventListener("click", () => {
@@ -1004,10 +1012,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       requestRender();
       return false;
     }
-    const {candidate, detail} = wallPreview;
-    const wing = candidate.layout.exterior.find(edge => edge.wing === wallTool.id && edge.turn === wallTool.edge.turn);
-    commit(candidate, wing.id, "Wing added · " + detail);
+    commitWing(wallPreview);
     return true;
+  }
+
+  function commitWing({candidate, detail, wing}) {
+    commit(candidate, wing, "Wing added · " + detail);
   }
 
   function beginWingDrag(point) {
@@ -1069,12 +1079,20 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     if (kind === "room" || kind === "floor") {
       if (!wallTool.start) return {start, end, detail: "First corner"};
+      if (kind === "room") {
+        const wing = airportLayouts.wingFromRoom(draft.layout, start, end);
+        if (wing) return previewWing(wing);
+      }
       const result = airportLayouts.drawRoom(draft.layout, start, end, kind === "floor" ? material : null);
       const candidate = result.placements && plan(draft.upgrades, result.placements);
       return {start, end, rectangle: true, candidate, issue: result.issue || draftProblem(candidate.layout),
         detail: Math.abs(start.x - end.x).toFixed(1) + " × " + Math.abs(start.z - end.z).toFixed(1) + " m"};
     }
     const alongX = Math.abs(end.x - start.x) >= Math.abs(end.z - start.z);
+    if (wallTool.start && !replacement) {
+      const wing = airportLayouts.wingFromWall(draft.layout, start, end, alongX ? "x" : "z");
+      if (wing) return previewWing(wing);
+    }
     if (alongX) end.z = start.z;
     else end.x = start.x;
     if (!wallTool.start) return {start, end};
@@ -1119,7 +1137,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       else {
         wallTool.start = wingAnchor({...point, touch});
         wallTool.dragAnchor = null;
-        paint(wallTool.start ? "" : "Choose an exposed section of the selected wall", !wallTool.start);
+        paint(wallTool.start ? "" : "Start on an exposed section of the selected wall", !wallTool.start);
       }
     } else if (wallTool) {
       const {kind} = wallTool;
@@ -1131,6 +1149,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         wallPreview = wallAt(point);
         const {candidate, issue} = wallPreview;
         if (issue) { setMessage(issue, true); requestRender(); }
+        else if (wallPreview.wing) commitWing(wallPreview);
         else if (kind !== "wall") {
           const {id, replacement} = wallTool;
           commit(candidate, kind === "door" ? id : null);
@@ -1189,7 +1208,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       wallPreview = wallAt(point);
       const {start, end, issue, candidate} = wallPreview;
       const detail = wallPreview.detail || (candidate ? Math.hypot(end.x - start.x, end.z - start.z).toFixed(1) + " m" : "Start wall");
-      showTip(point, issue || detail + (candidate ? " · " + previewPrice(candidate) : ""), !!issue);
+      showTip(point, issue || (wallPreview.wing ? "Wing · " : "") + detail + (candidate ? " · " + previewPrice(candidate) : ""), !!issue);
       requestRender();
     } else {
       const id = renderer.pickStation(point.x, point.y);
