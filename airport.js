@@ -2,7 +2,7 @@
 
 function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {Mesh} = world;
-  const {runwayZ, taxiwayZ, westLinkX, eastLinkX, apronLeft, apronRight, backShift} = layout.airfield;
+  const {runwayZ, taxiwayZ, westLinkX, eastLinkX, apronLeft, apronRight, backShift, taxiway} = layout.airfield;
 
   const colors = {
     grass: "#8fa486", asphalt: "#545f60", apron: "#9ca7a3", concrete: "#deded0",
@@ -339,11 +339,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return mesh;
   }
 
-  function ground() {
-    const mesh = new Mesh();
-    mesh.rect(0, -.08, 0, 560, 560, grass);
-    const grassColors = ["#90a688", "#8ba184", "#93a989", "#8da382"];
-    for (let i = -9; i <= 9; i++) mesh.rect(i * 12 + 6, -.076, -10, 12, 145, grassColors[(i + 12) % 4]);
+  function rearApron(mesh) {
     const apronWidth = apronRight - apronLeft;
     const apronCenter = (apronRight + apronLeft) / 2;
     const apronBack = Math.min(-19.1 + backShift, taxiwayZ + 2.9), apronFront = 4.4 + backShift;
@@ -353,7 +349,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (let x = apronLeft + 3.5; x < apronRight; x += 4) mesh.rect(x, .018, -17.3 + backShift, 2.4, .10, "#dce3d3");
     for (let x = apronLeft; x <= apronRight; x += 5) mesh.rect(x, .011, -7.1 + backShift, .052, 22, "#899593");
     for (let z = -15 + backShift; z <= terminalBackZ; z += 3.8) mesh.rect(apronCenter, .012, z, apronWidth - .2, .055, "#8a9691");
+  }
 
+  function ground() {
+    const mesh = new Mesh();
+    mesh.rect(0, -.08, 0, 560, 560, grass);
+    const grassColors = ["#90a688", "#8ba184", "#93a989", "#8da382"];
+    for (let i = -9; i <= 9; i++) mesh.rect(i * 12 + 6, -.076, -10, 12, 145, grassColors[(i + 12) % 4]);
     const curbStart = buildingLeft - 1, curbEnd = buildingRight + 4.5;
     const curbFar = road.z - road.depth / 2;
     const curbNear = terminalFrontZ -.1;
@@ -383,14 +385,12 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (let x = -17.5; x < 19.5; x += 2.6) parkingMesh.rect(x, .024, 2, .09, 4.4, "#c5c9aa");
     const towerMesh = new Mesh();
     tower(towerMesh, 0, 0);
-    const taxiway = new Mesh().rect(0, .013, taxiwayZ, 99, 6.7, asphalt).rect(0, .018, taxiwayZ, 74.8, .15, paint);
     const links = [["west", westLinkX], ["east", eastLinkX]].map(([side, x]) => ({
       mesh: new Mesh().rect(x, .014, (runwayZ + taxiwayZ) / 2, 9, taxiwayZ - runwayZ, asphalt)
         .path(curve([[x, runwayZ + 2.5], [x, taxiwayZ + 1.2], [x * .83, taxiwayZ]]), .16, .026, paint),
       stationId: "taxi-link-" + side, stationEquipment: true, castShadow: false
     }));
     return [
-      {mesh: taxiway, stationId: "taxiway", stationEquipment: true, castShadow: false},
       ...links,
       ...[[road, roadMesh], [parking, parkingMesh], [layout.assets.tower, towerMesh]].map(([asset, mesh]) => ({
         mesh, x: asset.x, z: asset.z, angle: (asset.turn ?? 0) * Math.PI / 2, stationId: asset.id, stationEquipment: true,
@@ -580,14 +580,20 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   // Only these meshes need to change as the gate slides along its wall.
   function gateConnections(editing = false) {
     const mesh = new Mesh();
-    const objects = [{mesh, castShadow: false}];
+    rearApron(mesh);
+    const {x: taxiwayX, z: taxiwayZ, width, depth, stripeLeft, stripeRight} = taxiway;
+    const taxiwayMesh = new Mesh().rect(taxiwayX, .013, taxiwayZ, width, depth, asphalt)
+      .rect((stripeLeft + stripeRight) / 2, .018, taxiwayZ, stripeRight - stripeLeft, .15, paint);
+    const objects = [{mesh, castShadow: false},
+      {mesh: taxiwayMesh, stationId: "taxiway", stationEquipment: true, castShadow: false}];
     for (const {x, z, turn, taxiPath} of gates) {
       if (!turn) {
         const apronEnd = z - 11.25;
         if (layout.wings.length) {
           mesh.rect(x, .019, (taxiwayZ + z + 11.75) / 2, 22, z + 11.75 - taxiwayZ, apron);
         }
-        mesh.path(curve([[x - 9, taxiwayZ], [x, taxiwayZ], [x, apronEnd]]), .16, .03, paint);
+        const approachX = x + (x < westLinkX ? 9 : -9);
+        mesh.path(curve([[approachX, taxiwayZ], [x, taxiwayZ], [x, apronEnd]]), .16, .03, paint);
         continue;
       }
       const lane = taxiPath.at(-1)[0];

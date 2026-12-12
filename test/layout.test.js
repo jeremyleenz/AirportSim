@@ -377,6 +377,39 @@ test("all four exterior walls take the same gate block, with its door on the wal
   }
 });
 
+test("rear gates outside the runway links get a paved connection to the main taxiway", () => {
+  const initial = withUpgrades({});
+  assert.ok(initial.gates.every(gate => !gate.taxiPath.length));
+  assert.equal(initial.airfield.taxiway.width, 99);
+
+  const upgrades = {gate: "east-concourse"};
+  const layouts = [
+    {x: -60.2, expanded: {"wall-west": {x: -70.35, z: 18}}},
+    {x: 52, expanded: {"wall-east": {x: 68.25, z: 18}, "wall-lobby-3": {x: 0, z: 0, removed: true}}},
+  ];
+  for (const {x, expanded} of layouts) {
+    const wall = airportLayouts.perimeterWall(withUpgrades({}, {placements: expanded}), "wall-back");
+    const A03 = {...airportLayouts.gateAtEdge(wall, x), standalone: true};
+    const placements = readPlacements(upgrades, {...expanded, A03});
+    assert.ok(placements);
+    const layout = withUpgrades(upgrades, {placements});
+    const gate = layout.gates.find(gate => gate.id === "A03");
+    const {taxiwayZ, westLinkX, eastLinkX} = layout.airfield;
+    assert.ok(gate.x < westLinkX || gate.x > eastLinkX);
+    assert.equal(gate.taxiPath.length, 2);
+    assert.equal(gate.taxiPath.at(-1)[0], gate.x);
+    assert.equal(gate.taxiPath.at(-1)[1], taxiwayZ);
+
+    const paved = createAirport(layout).gateConnections().find(object => object.stationId === "taxiway").mesh.data;
+    const xs = paved.filter((_, index) => index % 9 === 0);
+    const item = planningItems(layout).find(item => item.id === "taxiway");
+    assert.equal(Math.min(...xs), item.x - item.width / 2);
+    assert.equal(Math.max(...xs), item.x + item.width / 2);
+    assert.ok(Math.min(...xs) < Math.min(gate.x, westLinkX));
+    assert.ok(Math.max(...xs) > Math.max(gate.x, eastLinkX));
+  }
+});
+
 test("gates follow resized walls and respect existing entrances, roads and neighbouring aircraft", () => {
   const west = gateOnWall(1);
   const extended = withUpgrades({}, {placements: {...west, "wall-west": {x: -52, z: 18}}});
