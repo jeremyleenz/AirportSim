@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=74">
+  <link rel="stylesheet" href="styles.css?v=75">
   <script defer src="renderer.js?v=6"></script>
-  <script defer src="layout.js?v=52"></script>
+  <script defer src="layout.js?v=53"></script>
   <script defer src="airport.js?v=63"></script>
   <script defer src="passengers.js?v=67"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=41"></script>
-  <script defer src="game.js?v=130"></script>
+  <script defer src="terminal-planner.js?v=42"></script>
+  <script defer src="game.js?v=131"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -241,6 +241,18 @@
       </header>
       <p id="planner-funds" role="status" hidden></p>
       <p id="planner-security-warning" role="alert" hidden></p>
+      <section id="planner-capacity-goal" aria-labelledby="planner-capacity-name" hidden>
+        <div class="planner-row">
+          <h3 id="planner-capacity-name"></h3>
+          <button type="button" id="planner-capacity-dismiss" title="Hide capacity guide" aria-label="Hide capacity guide"><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
+        </div>
+        <p id="planner-capacity-hint" aria-live="polite"></p>
+        <div class="planner-row">
+          <button type="button" id="planner-capacity-place" hidden>Use outlined spot</button>
+          <button type="button" id="planner-capacity-show" hidden>Show wall</button>
+          <button type="button" id="planner-capacity-manual">Place manually</button>
+        </div>
+      </section>
       <div id="planner-tip" hidden></div>
       <div id="planner-pin" hidden></div>
       <button type="button" id="planner-resize" class="planner-resize" data-part="exterior" title="Drag to resize the terminal" aria-label="Resize terminal wall" hidden>
@@ -356,10 +368,10 @@
         <h3 id="report-capacity-title">Expand capacity</h3>
         <p id="report-capacity-note" class="detail-copy" hidden></p>
         <div class="between-shifts">
-          <button type="button" class="secondary" data-capacity="security">Add a security lane</button>
-          <button type="button" class="secondary" data-capacity="checkIn">Add a check-in desk</button>
-          <button type="button" class="secondary" data-capacity="carousel">Add a baggage carousel</button>
-          <button type="button" class="secondary" data-capacity="gate">Add Gate A03</button>
+          <button type="button" class="secondary" data-capacity="security" data-facility="a security lane">Plan a security lane</button>
+          <button type="button" class="secondary" data-capacity="checkIn" data-facility="a check-in desk">Plan a check-in desk</button>
+          <button type="button" class="secondary" data-capacity="carousel" data-facility="a baggage carousel">Plan a baggage carousel</button>
+          <button type="button" class="secondary" data-capacity="gate" data-facility="Gate A03">Plan Gate A03</button>
         </div>
       </section>
       <div id="report-delays" class="flow-stats"></div>

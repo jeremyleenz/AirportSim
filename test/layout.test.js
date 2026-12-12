@@ -109,6 +109,29 @@ test("the draft charges only for construction since the last applied layout", ()
   assert.equal(constructionCost(applied, freeMove), 0);
 });
 
+test("the capacity guide finds a usable site and previews a gate expansion without editing the layout", () => {
+  const base = plan({}, {});
+  const desk = airportLayouts.capacitySite(base.layout, {}, "checkIn");
+  assert.equal(desk.issue, "");
+  assert.equal(constructionCost(base, desk), 110000);
+  assert.ok(airportLayouts.capacitySite(base.layout, {}, "gate").issue);
+
+  const guide = airportLayouts.capacityGateExpansion(base.layout, {});
+  assert.equal(guide.wall.id, "wall-west");
+  assert.ok(guide.distance > 0);
+  assert.ok(guide.site.item.stand);
+  assert.equal(base.layout.gates.length, 2);
+  assert.deepEqual(base.placements, {});
+
+  const x = Number((guide.wall.x - guide.distance).toFixed(3));
+  const expanded = plan({}, movePlacement(base.layout, guide.wall, {x, z: guide.wall.z}));
+  const site = airportLayouts.capacitySite(expanded.layout, {}, "gate");
+  assert.equal(site.issue, "");
+  assert.equal(site.placements.A03.standalone, true);
+  assert.equal(site.layout.terminal.left, x);
+  assert.equal(constructionCost(base, site), constructionCost(base, expanded) + 140000);
+});
+
 test("relocated stands and a relocated runway rebuild the usable airfield", () => {
   let placements = move({}, {}, "A01", {x: -24.75});
   placements = move({}, placements, "runway", {z: -49});

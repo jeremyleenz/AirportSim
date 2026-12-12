@@ -603,6 +603,17 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   text-align: center; font-size: .91rem; line-height: 1.35; font-weight: 600;
 }
 #planner-funds { top: 70px; right: 12px; }
+#planner-capacity-goal {
+  position: absolute; top: calc(72px + env(safe-area-inset-top)); left: 12px;
+  width: min(300px, calc(100% - 76px)); padding: 8px 10px; border: var(--stroke);
+  border-radius: 12px; background: var(--surface); box-shadow: var(--depth); pointer-events: auto;
+}
+#planner-capacity-goal .planner-row { justify-content: space-between; flex-wrap: wrap; }
+#planner-capacity-name { margin: 0; font-size: .98rem; }
+#planner-capacity-hint { margin: 0 0 6px; font-size: .83rem; line-height: 1.35; color: #d0dcdc; }
+#planner-capacity-place { background: var(--mint); color: #142d27; }
+#planner-capacity-place:hover { background: #c7f6da; }
+#planner-capacity-manual, #planner-capacity-show { background: #243a42; }
 #planner-discard { color: var(--light); padding: 22px; width: min(380px, 95vw); }
 #planner-discard::backdrop { background: #08181eb3; }
 #planner-discard p { margin: 12px 0 22px; line-height: 1.5; }
@@ -617,6 +628,8 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   #planner-funds { right: 68px; }
   #planner-security-warning { left: 8px; transform: none; max-width: calc(100% - 76px); top: calc(84px + env(safe-area-inset-top)); font-size: .82rem; }
   #planner-funds:not([hidden]) + #planner-security-warning { top: calc(126px + env(safe-area-inset-top)); }
+  #planner-security-warning:not([hidden]) ~ #planner-capacity-goal { top: calc(146px + env(safe-area-inset-top)); }
+  #planner-funds:not([hidden]) + #planner-security-warning:not([hidden]) + #planner-capacity-goal { top: calc(184px + env(safe-area-inset-top)); }
 }
 @media (max-width: 650px) {
   .planner-header { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px; padding: max(5px, env(safe-area-inset-top)) 6px 6px; }
@@ -629,6 +642,7 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   .terminal-planner { --edge: max(8px, env(safe-area-inset-bottom)); }
   .terminal-planner button { min-height: 44px; padding-inline: 7px; min-width: 44px; }
   .game[data-layout-mode] .map-controls, #planner-funds { top: calc(85px + env(safe-area-inset-top)); }
+  #planner-capacity-goal { top: calc(84px + env(safe-area-inset-top)); left: 8px; }
   .game[data-layout-mode] .zoom-group button { width: 44px; height: 44px; }
   #planner-tools { width: 100%; gap: 3px; padding: 5px; }
   #planner-tools button { flex: 1; flex-direction: column; gap: 3px; font-size: .87rem; padding: 5px 0; }

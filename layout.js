@@ -321,6 +321,11 @@ const airportLayouts = (() => {
       back: z + offsetZ - depth / 2 - margin, front: z + offsetZ + depth / 2 + margin};
   }
 
+  function carouselChute(belt) {
+    return {...localPoint({...belt, x: belt.x + belt.offsetX}, 4.46, -.55),
+      ...sizeAfterRotation({width: 1.34, depth: .82}, belt.turn)};
+  }
+
   function floorContains(layout, item, margin = 0) {
     return rectInFootprint(layout.footprint, boundsOf(item, margin));
   }
@@ -1740,8 +1745,7 @@ const airportLayouts = (() => {
       if (conflict) return "Leave the café counter and divider clear of " + conflict.label.toLowerCase() + ".";
     }
     for (const belt of items.filter(item => item.type === "carousel")) {
-      const chute = {...localPoint({...belt, x: belt.x + belt.offsetX}, 4.46, -.55),
-        ...sizeAfterRotation({width: 1.34, depth: .82}, belt.turn)};
+      const chute = carouselChute(belt);
       if (!floorContains(layout, chute)) {
         return "Keep the carousel delivery chute inside the terminal.";
       }
@@ -1894,6 +1898,131 @@ const airportLayouts = (() => {
     return placementProblem(layout, {legacyCafe: !placements.cafe, restoring: true}) ? undefined : placements;
   }
 
+  function capacityBuild(layout, purchased, type) {
+    const old = layout.placements;
+    if (type === "gate") {
+      const id = capacityIds.gate;
+      if (purchased.gate && !old[id]?.removed) return null;
+      const gate = purchased.gate ? {...old[id], removed: false} : {x: 25, z: starter.airfield.standZ, standalone: true};
+      return {id, upgrades: {...purchased, gate: upgrades.gate.site.id}, placements: {...old, [id]: gate}};
+    }
+    let number = 1;
+    const prefix = "unit-" + type + "-";
+    while (old[prefix + number] && !old[prefix + number].removed) number++;
+    const id = prefix + number;
+    return {id, upgrades: purchased, placements: {...old, [id]: {x: 0, z: 14}}};
+  }
+
+  function gateSpanLimits(edge, [from, to], seating) {
+    const shape = gateFootprint({turn: edge.turn, lounge: gateLounges[seating]});
+    const half = (edge.axis === "x" ? shape.depth : shape.width) / 2;
+    const offset = edge.axis === "x" ? shape.offsetZ : shape.offsetX;
+    return {low: from + half - offset + .3, high: to - half - offset - .3, offset};
+  }
+
+  // Sample the placement grid to suggest a spot. The builder remains available for manual placement.
+  function capacitySite(layout, purchased, type, onWall) {
+    const build = capacityBuild(layout, purchased, type);
+    if (!build) return null;
+    const {id, upgrades, placements} = build;
+    const itemAt = layout => planningItems(layout).find(item => item.id === id);
+    const tryPose = (position, wall) => {
+      const placed = {...placements, [id]: {...placements[id], ...position}};
+      const candidate = withUpgrades(upgrades, {placements: placed});
+      const issue = placementProblem(candidate);
+      const item = itemAt(candidate);
+      return {id, item, access: type === "carousel" ? carouselChute(item) : undefined,
+        placements: placed, upgrades, layout: candidate, issue, wall};
+    };
+    let blocked;
+    if (type === "gate") {
+      const seating = placements[id].seating ?? "standard";
+      for (const wall of onWall ? [onWall] : layout.perimeter) {
+        for (const span of wall.spans) {
+          const {low, high} = gateSpanLimits(wall, span, seating);
+          const midpoint = (low + high) / 2;
+          const sideways = wall.axis === "x";
+          const step = sideways ? .5 : .6;
+          const origin = wall.turn % 2 === (placements[id].turn ?? 0) % 2 ? placements[id][sideways ? "z" : "x"] : midpoint;
+          const first = Math.ceil((low - origin) / step - 1e-8), last = Math.floor((high - origin) / step + 1e-8);
+          const middle = Math.round((first + last) / 2);
+          const positions = first <= last ? [origin + middle * step] : [midpoint];
+          for (let offset = 1; middle - offset >= first || middle + offset <= last; offset++) {
+            if (middle - offset >= first) positions.push(origin + (middle - offset) * step);
+            if (middle + offset <= last) positions.push(origin + (middle + offset) * step);
+          }
+          for (const along of positions) {
+            const site = tryPose(gateAtEdge(wall, along), wall);
+            if (!site.issue) return site;
+            if (!blocked || wall.id === "wall-west" && blocked.wall.id !== "wall-west") blocked = site;
+          }
+        }
+      }
+      return blocked;
+    }
+
+    const item = itemAt(withUpgrades(upgrades, {placements}));
+    const existing = planningItems(layout);
+    const reference = existing.find(item => item.type === type) ?? item;
+    const stations = existing.filter(item => item.type === "security" || item.type === "checkIn");
+    const furniture = existing.filter(item =>
+      ["fixture", "seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(item.type));
+    const partitions = type === "carousel" ? existing.filter(item => item.type === "partition") : [];
+    const candidates = [];
+    for (const turn of [0, 1, 2, 3]) {
+      const pose = {...item, ...sizeAfterRotation(item, turn), turn};
+      if (type === "carousel") Object.assign(pose, {offsetX: item.offsetX, offsetZ: item.offsetZ});
+      const {left, right, back, front, originZ} = placementArea(pose, layout);
+      const originX = starter.checkIn.banks[0].x;
+      for (let ix = Math.ceil((left - originX) / .6); ix <= Math.floor((right - originX) / .6); ix += 3) {
+        const x = Number((originX + ix * .6).toFixed(3));
+        for (let iz = Math.ceil((back - originZ) / .5); iz <= Math.floor((front - originZ) / .5); iz += 3) {
+          const z = Number((originZ + iz * .5).toFixed(3));
+          const target = {...pose, x, z};
+          if (!floorContains(layout, target)) continue;
+          const distance = Math.hypot(x - reference.x, z - reference.z) + turn * .5 +
+            (type === "security" && !turn ? Math.abs(z - reference.z) * 2 : 0);
+          const occupied = stations.some(station => overlaps(target, station, type === "carousel" ? .15 : .23)) ||
+            furniture.some(object => overlaps(target, object, type === "carousel" ? .12 : .15)) ||
+            partitions.some(wall => overlaps(target, wall, 0));
+          candidates.push({x, z, turn, distance, occupied});
+        }
+      }
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    let clearButBlocked, checked = 0;
+    for (const {x, z, turn, occupied} of candidates) {
+      if (occupied && blocked) continue;
+      const site = tryPose({x, z, turn});
+      if (!site.issue) return site;
+      blocked ??= site;
+      if (!occupied) clearButBlocked ??= site;
+      if (++checked >= 180) break;
+    }
+    return clearButBlocked ?? blocked ?? tryPose(placements[id]);
+  }
+
+  function capacityGateExpansion(layout, purchased) {
+    for (const id of ["wall-west", "wall-east"]) {
+      const wall = planningItems(layout).find(item => item.id === id);
+      if (!wall) continue;
+      const {left, right} = placementArea(wall, layout);
+      const direction = id === "wall-west" ? -1 : 1;
+      const limit = direction < 0 ? left : right;
+      const available = (limit - wall.x) * direction;
+      for (let step = 3.6; available > 0; step += 3.6) {
+        const distance = Math.min(step, available);
+        const x = Number((wall.x + direction * distance).toFixed(3));
+        const expanded = withUpgrades(purchased, {placements: movePlacement(layout, wall, {x, z: wall.z})});
+        const edge = perimeterWall(expanded, id);
+        const site = edge && !expanded.wingProblem && capacitySite(expanded, purchased, "gate", edge);
+        if (site && !site.issue) return {site, wall, distance};
+        if (distance >= available) break;
+      }
+    }
+    return null;
+  }
+
   function constructionCost(applied, draft) {
     const area = layout => layout.footprint.reduce((sum, part) => sum + rectArea(part), 0);
     const existingFootprint = {...applied.placements};
@@ -1971,6 +2100,6 @@ const airportLayouts = (() => {
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
     perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, planningItems, placementArea, movePlacement, constructionCost,
-    equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
+    equipment, layoutAdditions, repeatableAdditions, capacityIds, capacityBuild, capacitySite, capacityGateExpansion, gateSpanLimits, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

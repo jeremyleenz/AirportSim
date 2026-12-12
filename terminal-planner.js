@@ -16,6 +16,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const moveButton = control("move"), rotateButton = control("rotate"), removeButton = control("remove");
   const tray = control("tray"), buildButton = control("build"), categories = control("categories");
   const tip = control("tip"), pin = control("pin"), redo = control("redo");
+  const capacityPanel = control("capacity-goal");
+  const capacityPlace = control("capacity-place"), capacityShow = control("capacity-show");
+  const capacityManual = control("capacity-manual");
+  const capacityNames = {gate: "Gate A03", security: "Security lane", checkIn: "Check-in desk", carousel: "Baggage carousel"};
+  const capacityCache = new WeakMap();
+  let capacityGoal;
   const discard = control("discard"), terminalButton = document.getElementById("planner-terminal");
   const areas = control("areas");
   let grounds, activeIds, views;
@@ -51,6 +57,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     budget = opening.cash;
     applied = plan(opening.upgrades, opening.placements);
     draft = applied;
+    capacityGoal = null;
     parked = new Set(opening.overnightAircraft.map(({gate, gateId}) => gateId ?? applied.layout.gates[gate]?.id));
     history = [];
     future = [];
@@ -148,6 +155,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
+    if (capacityGoal && !grounds && !grab) {
+      const site = capacityGoal.expansion?.site ?? capacityGoal.site;
+      if (site?.item) {
+        const color = capacityGoal.site?.issue ? "#ffcf75" : "#62eeb1";
+        for (const area of [site.item, site.access, site.item.stand && {...site.item.stand, ground: true}].filter(Boolean)) {
+          objects.push({mesh: footprint(area, color), x: area.x, z: area.z, guide: true, castShadow: false});
+        }
+      }
+    }
     if (draft.bypass) objects.push(draft.bypass);
     if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
@@ -242,12 +258,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (old[key]?.removed && removedEquipment().some(item => item.id === key)) {
       return {id: key, plan: plan(draft.upgrades, {...old, [key]: {...old[key], removed: false}}), key};
     }
-    if (key === "gate") {
-      const id = capacityIds.gate;
-      const upgrades = {...draft.upgrades, gate: capacityUpgrades.gate.site.id};
-      const gate = draft.upgrades.gate ? {...old[id], removed: false} :
-        {x: 25, z: starter.airfield.standZ, standalone: true};
-      return {id, plan: plan(upgrades, {...old, [id]: gate}), key};
+    const type = key.replace(/^unit-/, "");
+    if (Object.hasOwn(capacityNames, type)) {
+      const {id, upgrades, placements} = airportLayouts.capacityBuild(draft.layout, draft.upgrades, type);
+      return {id, plan: plan(upgrades, placements), key};
     }
     const id = key.startsWith("unit-") ? nextNumber(key + "-")
       : Object.hasOwn(repeatableAdditions, key) ? nextNumber(key + "-new-") : key;
@@ -537,6 +551,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     control("budget").toggleAttribute("data-invalid", Boolean(shortfall));
     control("funds").hidden = !shortfall;
     control("funds").textContent = shortfall ? currency.format(shortfall) + " over budget. Undo or remove an item." : "";
+    paintCapacityGoal(busy);
     const hint = wallTool?.resize ? (["exterior", "center"].includes(wallTool.part)
       ? "Click where the wall should go · Esc to cancel" : "Click where the wall should end · Esc to cancel")
       : wallTool?.kind === "wing" ? (wallTool.start ? "Choose the opposite corner outside the wall"
@@ -585,6 +600,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     selectionPoint = null;
     draft = candidate;
     selectedId = id;
+    if (id && id === capacityGoal?.site?.id && !candidate.placements[id]?.removed) capacityGoal = null;
     abandonTool();
     paint(message);
   }
@@ -617,10 +633,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const {edge, span} = edges.sort((a, b) => score(a) - score(b))[0];
     const side = edge.turn % 2;
     const axis = side ? "z" : "x";
-    const shape = airportLayouts.gateFootprint({...original, turn: edge.turn, lounge: gateLounges[original.seating]});
-    const half = (side ? shape.depth : shape.width) / 2;
-    const offset = side ? shape.offsetZ : shape.offsetX;
-    const low = span[0] + half - offset + .3, high = span[1] - half - offset - .3;
+    const {low, high, offset} = airportLayouts.gateSpanLimits(edge, span, original.seating);
     // Preserve the position along the wall when turning to another edge with the same alignment.
     const sameAxis = original.turn % 2 === side;
     const origin = sameAxis ? original[axis] : (low + high) / 2;
@@ -780,6 +793,88 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (copy && item.type === "gate") previewGate(item);
     canvas.focus({preventScroll: true});
   }
+
+  function capacityOption(source, type) {
+    let cached = capacityCache.get(source);
+    if (!cached) {
+      cached = {layout: source.layout ?? withUpgrades(source.upgrades, {placements: source.placements}), sites: new Map()};
+      capacityCache.set(source, cached);
+    }
+    if (!cached.sites.has(type)) cached.sites.set(type, airportLayouts.capacitySite(cached.layout, source.upgrades, type));
+    return cached.sites.get(type);
+  }
+
+  function paintCapacityGoal(busy) {
+    capacityPanel.hidden = !capacityGoal;
+    if (!capacityGoal) return;
+    const goal = capacityGoal;
+    if (goal.draft !== draft) {
+      goal.draft = draft;
+      goal.site = capacityOption(draft, goal.type);
+      goal.expansion = goal.type === "gate" && goal.site?.issue ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null;
+    }
+    const {site, expansion, type} = goal;
+    const ready = site && !site.issue;
+    control("capacity-name").textContent = capacityNames[type];
+    const blocker = site?.issue ?? "Choose a spot with enough clear space.";
+    const setup = type === "gate" ? "Clear space for both the lounge and aircraft stand."
+      : type === "carousel" ? "Make space for the belt and its delivery chute. Move nearby fixtures or extend an exterior wall."
+      : "Clear the outlined queue and walkway. Move nearby equipment or extend an exterior wall.";
+    const hint = ready ? "Fits at the outline. Adding it brings the draft total to " + currency.format(constructionCost(applied, site)) + "."
+      : expansion ? "Drag the " + expansion.wall.label.toLowerCase() + " outward about " + expansion.distance.toFixed(1) +
+        " m. The outlines show the lounge and aircraft stand."
+      : blocker + " " + setup;
+    const message = control("capacity-hint");
+    if (message.textContent !== hint) message.textContent = hint;
+    capacityPlace.hidden = !ready;
+    capacityPlace.textContent = "Place " + capacityNames[type];
+    capacityShow.hidden = !expansion;
+    capacityPlace.disabled = capacityShow.disabled = capacityManual.disabled = Boolean(busy);
+  }
+
+  function showCapacityArea() {
+    const {site, expansion} = capacityGoal;
+    if (grounds) changeArea(false);
+    const target = expansion?.site ?? site;
+    if (!target?.item) return;
+    const {item} = target;
+    if (expansion) {
+      selectedId = expansion.wall.id;
+      selectionPoint = {x: expansion.wall.x, z: item.z};
+    }
+    const x = (item.x + (expansion?.wall.x ?? item.x)) / 2;
+    frame(x, item.z, item.stand ? 54 : 40, item.stand ? 43 : 34);
+    paint();
+    if (expansion) (resizeHandles[0].hidden ? capacityShow : resizeHandles[0]).focus({preventScroll: true});
+    else control("capacity-place").focus({preventScroll: true});
+  }
+
+  function guideCapacity(opening, type) {
+    const site = capacityOption(opening, type);
+    capacityGoal = {type, draft, site,
+      expansion: type === "gate" && site?.issue ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null};
+    paint();
+    showCapacityArea();
+    if (capacityPlace.hidden && capacityShow.hidden) capacityManual.focus({preventScroll: true});
+  }
+
+  capacityShow.addEventListener("click", showCapacityArea);
+  capacityPlace.addEventListener("click", () => {
+    const {site} = capacityGoal;
+    capacityGoal = null;
+    commit(site, site.id);
+  });
+  capacityManual.addEventListener("click", () => {
+    const {type} = capacityGoal;
+    capacityGoal = null;
+    if (grounds) changeArea(false);
+    startBuild(type === "gate" ? type : "unit-" + type);
+  });
+  control("capacity-dismiss").addEventListener("click", () => {
+    capacityGoal = null;
+    paint();
+    canvas.focus({preventScroll: true});
+  });
 
   function drop(point) {
     if (!grab) return;
@@ -1314,6 +1409,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function close() {
     abandonTool();
+    capacityGoal = null;
     canvas.removeAttribute("data-placing");
     canvas.removeAttribute("data-station-hover");
     canvas.removeAttribute("tabindex");
@@ -1494,6 +1590,6 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     paint("Layout saved for the next shift.");
     control("title").focus();
   });
-  return {load, close, requestClose, focusTerminal, startBuild, fit, draw, tap, hover, clearHover, pan, cancelPlacement,
+  return {load, close, requestClose, focusTerminal, capacityOption, guideCapacity, fit, draw, tap, hover, clearHover, pan, cancelPlacement,
     beginWingDrag, dragWing, endWingDrag, cancelWingDrag};
 }

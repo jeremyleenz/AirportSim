@@ -1871,6 +1871,7 @@
 
   function paintCapacitySuggestions(carouselWait) {
     capacity.hidden = !renderer;
+    if (!renderer) return;
     const [queue] = ["security", "checkIn"].map(type => {
       const peak = state.capacityQueuePeaks?.[type] ?? 0;
       const staffed = flow[type].length;
@@ -1885,6 +1886,10 @@
     for (const button of capacityButtons) {
       const type = button.dataset.capacity;
       button.hidden = type === "gate" && Boolean(nextOpening.upgrades.gate && !nextOpening.placements?.A03?.removed);
+      if (!button.hidden) {
+        const site = terminalPlanner.capacityOption(nextOpening, type);
+        button.textContent = (site && !site.issue ? "Place " : "Make room for ") + button.dataset.facility;
+      }
       const recommended = type === suggested;
       button.classList.toggle("primary", recommended);
       button.classList.toggle("secondary", !recommended);
@@ -2001,7 +2006,7 @@
     $("#reset-view").setAttribute("aria-label", "Fit layout in view");
     terminalPlanner.focusTerminal();
     const type = opener.dataset.capacity;
-    if (type) terminalPlanner.startBuild(type === "gate" ? type : "unit-" + type);
+    if (type) terminalPlanner.guideCapacity(nextOpening, type);
     else $("#planner-title").focus({preventScroll: true});
   }
   for (const button of [$("#view-planner"), $("#report-planner"), ...capacityButtons]) {
