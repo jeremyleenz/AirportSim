@@ -16,6 +16,8 @@ Open **Terminal layout** between shifts. Click or tap an item to select it. Clic
 
 Under **Walls**, choose **Room** and mark opposite corners. Shared walls are reused. Choose **Door** to snap an opening onto a divider. Doors move with their wall and let passengers through. **Floor** covers a rectangle with oak, tile or carpet. Choose **Lift** and tap a finish to remove it.
 
+Toggle **Flow** (F) to inspect walks from a sample public entrance. Select an item to see its route and distance, then move it to compare with the saved layout in purple. Blue marks queue rows. Amber estimates congestion from shared routes to core facilities. Red marks a blocked approach. Choose **Find blocked** to centre on the obstruction.
+
 You can remove screening walls while editing. Before applying, make sure every route from the public entrance to a gate goes through screening. A red line shows an unguarded route. Use **Walls** to close the gap, leaving a scanner aligned with the wall and facing toward the gates. A wall across a scanner automatically opens at the lane. Dividers snap to the exterior and stay joined when you resize the terminal. Extending a drawn divider costs $180 per added metre.
 
 To start with an open floor, choose **Remove → Clear interior**. The exterior walls, grounds and gates with parked aircraft stay in place. **Undo** restores the whole draft in one step. Open **Build** to put back starter equipment for free or buy more desks, screening lanes, carousels, stalls, benches, tables and kiosks. Place equipment wherever it fits, even across the original room boundaries. Gate A03 can go on any exterior wall with enough room for the lounge and aircraft.

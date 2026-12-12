@@ -973,7 +973,22 @@ const airportLayouts = (() => {
       cuts.sort((a, b) => a - b);
       return cuts.slice(1).map((x, i) => point((cuts[i] + x) / 2, front)).filter(open);
     }
-    return {open, route, point, publicEntrances};
+    // For a disconnected destination, stop at the first obstruction on the
+    // approach from the closest reachable corner of its enclosure.
+    function blockedApproach(start, end) {
+      if (!start) return [];
+      const nearest = corners.slice().sort((a, b) => distance(a, end) - distance(b, end));
+      const from = nearest.find(corner => clearWalk(corner, start) || route(start, corner).length) ?? start;
+      let low = 0, high = 1;
+      const between = t => point(from[0] + (end[0] - from[0]) * t, from[2] + (end[2] - from[2]) * t);
+      for (let i = 0; i < 12; i++) {
+        const middle = (low + high) / 2;
+        if (clearWalk(from, between(middle))) low = middle;
+        else high = middle;
+      }
+      return [start, ...route(start, from), between(low)];
+    }
+    return {open, route, point, publicEntrances, blockedApproach};
   }
 
   function securityProblem(layout, onBypass) {
@@ -1012,43 +1027,109 @@ const airportLayouts = (() => {
     return "";
   }
 
-  function accessProblem(layout, items) {
-    const {open, route, point} = walkingMap(layout);
-    const entrance = [-6, -2, 2, 6].map(x => point(x, layout.terminal.front - .4)).find(open);
-    if (!entrance) return "Leave a way in through the terminal entrance.";
-    const reachable = dest => open(dest) && route(entrance, dest).length;
-    if (!reachable(point(layout.baggageClaim.exitX, layout.terminal.front - .4))) {
-      return "Leave an opening so passengers can reach the arrivals exit.";
-    }
+  function accessTargets(layout, items, {point}) {
+    const targets = [{id: "exit", label: "Arrivals exit", type: "exit",
+      access: point(layout.baggageClaim.exitX, layout.terminal.front - .4)}];
     for (const item of items) {
-      const {type, x, z, turn, label} = item;
+      const {type, id, label, x, z} = item;
+      const local = (dx, dz) => {
+        const at = localPoint(item, dx, dz);
+        return point(at.x, at.z);
+      };
       let access;
-      if (type === "gate") {
-        const door = localPoint(item, gateDoor, gateReach + .4);
-        access = point(door.x, door.z);
-      }
-      if (type === "checkIn" || type === "security") {
+      if (type === "gate") access = local(gateDoor, gateReach + .4);
+      if (type === "security" || type === "checkIn") {
         const group = layout[type];
-        const offset = group.front - (group.deskZ ?? group.checkpointZ) + queueDepth + .6;
-        const tail = localPoint(item, 0, offset);
-        access = point(tail.x, tail.z);
+        access = local(0, group.front - (group.deskZ ?? group.checkpointZ) + queueDepth + .6);
+        if (type === "security") targets.push({id: id + "-exit", label: label + " exit", type: "laneExit",
+          access: local(.15, -1.6), issue: "Leave an opening after " + label.toLowerCase() + "."});
       }
-      if (type === "stall") {
-        const door = localPoint(item, 0, .68);
-        access = point(door.x, door.z);
-      }
-      if (type === "security") {
-        const exit = localPoint(item, .15, -1.6);
-        if (!reachable(point(exit.x, exit.z))) return "Leave an opening after " + label.toLowerCase() + ".";
-      }
+      if (type === "stall") access = local(0, .68);
       if (type === "carousel") {
-        const side = localPoint({x: x + 3.275, z, turn}, 0, 1.2);
-        access = point(side.x, side.z);
+        access = local(0, 1.2);
+        access[0] += 3.275;
       }
       if (["shop", "seating", "claimSeats", "cafe", "cafeUnit"].includes(type)) access = point(x, z);
-      if (access && !reachable(access)) return `Leave an opening so passengers can reach ${label.toLowerCase()}.`;
+      if (access) targets.push({id, type, label, access});
+    }
+    return targets;
+  }
+
+  function entryPoint(layout, map) {
+    return [-6, -2, 2, 6].map(x => map.point(x, layout.terminal.front - .4)).find(map.open);
+  }
+
+  function accessProblem(layout, items) {
+    const map = walkingMap(layout);
+    const entrance = entryPoint(layout, map);
+    if (!entrance) return "Leave a way in through the terminal entrance.";
+    for (const {label, access, issue} of accessTargets(layout, items, map)) {
+      if (!map.open(access) || !map.route(entrance, access).length)
+        return issue ?? "Leave an opening so passengers can reach " + label.toLowerCase() + ".";
     }
     return "";
+  }
+
+  function passengerFlow(layout) {
+    const items = planningItems(layout);
+    const map = walkingMap(layout), closed = walkingMap(layout, {screeningClosed: true});
+    const start = entryPoint(layout, map);
+    const targets = accessTargets(layout, items, map);
+    const distance = path => path.reduce((sum, p, i) => i ? sum + Math.hypot(p[0]-path[i-1][0], p[2]-path[i-1][2]) : 0, 0);
+    const walk = (graph, from, to) => {
+      if (!from || !graph.open(from) || !graph.open(to)) return [];
+      const path = graph.route(from, to);
+      return path.length ? [from, ...path] : [];
+    };
+    const lanes = layout.security.banks.flatMap(lane => {
+      const tail = targets.find(t => t.id === lane.id).access;
+      const approach = walk(closed, start, tail);
+      if (!approach.length) return [];
+      const points = [[0, layout.security.front - layout.security.checkpointZ],
+        [layout.security.portalOffsetX, .55], [layout.security.portalOffsetX, -.48], [.15, -1.6]];
+      return [[...approach, ...points.map(([dx,dz]) => {
+        const p = localPoint(lane, dx, dz);
+        return map.point(p.x, p.z);
+      })]];
+    });
+    const routes = targets.map(target => {
+      const {type, access} = target;
+      let path;
+      if (type === "gate") {
+        // Only display gate journeys which actually pass through a forward-facing scanner.
+        const options = lanes.flatMap(lane => {
+          const onward = walk(closed, lane.at(-1), access);
+          return onward.length ? [[...lane, ...onward.slice(1)]] : [];
+        });
+        path = options.sort((a,b) => distance(a) - distance(b))[0] ?? [];
+      } else path = walk(map, start, access);
+      const blocked = !path.length;
+      if (blocked && type === "gate" && lanes.length) {
+        path = map.blockedApproach(lanes[0].at(-1), access);
+      } else if (blocked) path = map.blockedApproach(start, access);
+      return {...target, path, blocked, distance: blocked ? null : distance(path)};
+    });
+    // Estimate pressure by counting distinct core journeys sharing each metre of floor.
+    const counts = new Map();
+    for (const {path, type, blocked} of routes) {
+      if (blocked || !["security","checkIn","gate","carousel","exit"].includes(type)) continue;
+      const seen = new Set();
+      for (let i = 1; i < path.length; i++) {
+        const [x,,z] = path[i-1], dx = path[i][0] - x, dz = path[i][2] - z;
+        const steps = Math.ceil(Math.hypot(dx, dz) * 2);
+        for (let j = 0; j < steps; j++) {
+          const key = Math.round(x + j*dx/steps) + "," + Math.round(z + j*dz/steps);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+    const hotspots = [...counts].filter(([,count]) => count >= 2).map(([key,count]) => {
+      const [x,z] = key.split(",").map(Number);
+      return {x,z,count};
+    });
+    return {routes, hotspots, queues: items.filter(item => item.type === "security" || item.type === "checkIn")};
   }
 
   // Estimate space for a bank when offering preset upgrades.
@@ -1417,7 +1498,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    passengerFlow, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();

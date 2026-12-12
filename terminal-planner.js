@@ -9,6 +9,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const keep = control("keep"), securityWarning = control("security-warning");
   const resizeHandle = control("resize"), expand = control("expand"), shrink = control("shrink");
   const cancel = control("cancel-placement"), feedback = control("feedback"), apply = control("apply"), undo = control("undo");
+  const flowButton = control("flow"), routes = control("routes"), locate = control("locate");
+  let flowEnabled, flowGuide, blockedTrip, flowTimer, previewPlan;
   const structure = control("structure"), finishes = control("finishes");
   let material = "oak";
   const copyButton = control("copy");
@@ -41,6 +43,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function load(opening, dayLabel) {
+    flowEnabled = false;
     budget = opening.cash;
     applied = plan(opening.upgrades, opening.placements);
     draft = applied;
@@ -54,7 +57,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     panel.querySelector("#planner-opening").textContent = dayLabel;
     panel.hidden = false;
     canvas.tabIndex = 0;
-    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D Delete B W X Escape Control+Z Control+Shift+Z");
+    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D F Delete B W X Escape Control+Z Control+Shift+Z");
     paint();
   }
 
@@ -111,12 +114,92 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     return {mesh, guide: true, castShadow: false};
   }
 
+  function showFlow(source) {
+    previewPlan = source;
+    flowGuide = blockedTrip = null;
+    flowButton.setAttribute("aria-pressed", String(flowEnabled));
+    routes.hidden = !flowEnabled;
+    if (!flowEnabled) return;
+    const flow = source.flow ??= airportLayouts.passengerFlow(source.layout);
+    const saved = applied.flow ??= airportLayouts.passengerFlow(applied.layout);
+    const blocked = flow.routes.filter(route => route.blocked);
+    blockedTrip = blocked[0];
+    locate.hidden = !blockedTrip;
+    locate.textContent = "Find " + blocked.length + " blocked";
+    const trip = flow.routes.find(route => route.id === selected?.id) ?? blockedTrip ??
+      flow.routes.find(route => route.type === "gate") ?? flow.routes[0];
+    const old = saved.routes.find(route => route.id === trip.id);
+    const delta = old && !old.blocked ? Math.round((trip.distance - old.distance) * 10) / 10 : 0;
+    const change = old?.blocked ? " · reopened" : !old ? " · new" : delta ? " (" + (delta > 0 ? "+" : "") + delta + " m)" : "";
+    control("trip").textContent = trip.label + " · " + (trip.blocked ? "Blocked" : trip.distance.toFixed(1) + " m" + change);
+    const mesh = new Mesh();
+    for (const item of flow.queues) {
+      const group = source.layout[item.type];
+      const near = group.front - (group.deskZ ?? group.checkpointZ);
+      for (let row = 0; row < airportLayouts.queueRows; row++) {
+        const {x,z} = airportLayouts.localPoint(item, 0, near + row * airportLayouts.queueSpacing);
+        const [w,d] = item.turn % 2 ? [.37,group.width] : [group.width,.37];
+        mesh.rect(x, floor+.062, z, w, d, "#3875d2");
+      }
+    }
+    for (const {x,z,count} of flow.hotspots) mesh.rect(x, floor+.068, z, .88, .88, count >= 3 ? "#ef801d" : "#ffbd47");
+    const line = (path, width, y, color) => mesh.path(path.map(([x,,z]) => [x,z]), width, floor+y, color);
+    control("old").hidden = !(old && !old.blocked && (delta || trip.blocked));
+    if (!control("old").hidden) line(old.path, .18, .071, "#72519c");
+    for (const route of flow.routes) {
+      const [x,,z] = route.access;
+      const color = route.blocked ? "#e13332" : "#067961";
+      if (route === trip || route.blocked) {
+        line(route.path, .42, .078, "#fff8d8");
+        line(route.path, .25, .084, color);
+      }
+      const radius = route === trip || route.blocked ? .52 : .28;
+      mesh.ring(x, floor+.091, z, radius+.09, radius+.09, .02, "#fff8d8");
+      mesh.ring(x, floor+.12, z, radius, radius, .02, color);
+      if (route.blocked) {
+        const [px,,pz] = route.path.at(-1) ?? route.access;
+        mesh.ring(px, floor+.12, pz, .12, .12, 1.65, color);
+        for (const sign of [-1,1]) mesh.line([px-.53,pz-.53*sign], [px+.53,pz+.53*sign], .28, floor+1.8, color);
+      }
+    }
+    flowGuide = {mesh, guide: true, castShadow: false};
+  }
+
+  // Let the ghost move at pointer speed. Recompute paths once the landing cell settles.
+  function previewFlow() {
+    if (!flowEnabled) return;
+    const preview = wallPreview ?? dropPreview;
+    const source = preview?.candidate && !preview.issue ? preview.candidate : draft;
+    if (source === previewPlan) return;
+    clearTimeout(flowTimer);
+    previewPlan = source;
+    flowTimer = setTimeout(() => {
+      showFlow(source);
+      requestRender();
+    }, 150);
+  }
+
+  flowButton.addEventListener("click", () => {
+    flowEnabled = !flowEnabled;
+    clearTimeout(flowTimer);
+    showFlow(draft);
+    requestRender();
+  });
+  locate.addEventListener("click", () => {
+    if (!blockedTrip) return;
+    const [x,,z] = blockedTrip.path.at(-1) ?? blockedTrip.access;
+    frame(x, z, 31, 22);
+    setMessage("Blocked on the way to " + blockedTrip.label + " · Open a path at the red marker", true);
+  });
+
   function draw() {
     // Build at most one new scene per frame, even with high-frequency pointer events.
     if ((wallTool?.resize || wallTool?.kind === "door") && wallPreview?.candidate) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
+    previewFlow();
+    if (flowGuide) objects.push(flowGuide);
     if (draft.bypass) objects.push(draft.bypass);
     if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
@@ -354,6 +437,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     sceneObjects = grab && !pending ? airportObjects.filter(object => !belongsTo(object, selectedId, draft.layout)) : airportObjects;
     canvas.toggleAttribute("data-placing", Boolean(grab || wallTool));
     canvas.removeAttribute("data-station-hover");
+    clearTimeout(flowTimer);
+    showFlow(draft);
     const busy = Boolean(grab || wallTool || demolish);
     structure.hidden = !wallTool?.kind || !!wallTool.replacement;
     finishes.hidden = structure.hidden || wallTool?.kind !== "floor";
@@ -989,6 +1074,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   function close() {
+    clearTimeout(flowTimer);
+    flowGuide = previewPlan = null;
     abandonTool();
     canvas.removeAttribute("data-placing");
     canvas.removeAttribute("data-station-hover");
@@ -1085,6 +1172,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       }
       return;
     }
+    if (key === "f") { event.preventDefault(); flowButton.click(); return; }
     if (key === "d" || key === "delete" || key === "r" || key === "b" || key === "w" || key === "x") {
       event.preventDefault();
       if (key === "d") duplicate();

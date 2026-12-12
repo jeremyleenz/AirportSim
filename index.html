@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=67">
+  <link rel="stylesheet" href="styles.css?v=68">
   <script defer src="renderer.js?v=5"></script>
-  <script defer src="layout.js?v=39"></script>
+  <script defer src="layout.js?v=40"></script>
   <script defer src="airport.js?v=57"></script>
   <script defer src="passengers.js?v=65"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=29"></script>
+  <script defer src="terminal-planner.js?v=30"></script>
   <script defer src="game.js?v=127"></script>
 </head>
 <body>
@@ -258,6 +258,10 @@
             <button type="button" data-finish="carpet">Carpet</button>
             <button type="button" data-finish="lift">Lift</button>
           </div>
+          <div id="planner-routes" hidden>
+            <div class="planner-row"><strong id="planner-trip" aria-live="polite"></strong><button id="planner-locate" type="button" hidden></button></div>
+            <div class="flow-key"><span>Route</span><span>Queue</span><span>Busy</span><span>Blocked</span><span id="planner-old" hidden>Saved</span></div>
+          </div>
           <p id="planner-feedback" role="status"></p>
           <div class="planner-selection-actions">
             <button type="button" id="planner-shrink" title="Shrink terminal by one step" hidden></button>
@@ -286,6 +290,7 @@
           <button type="button" id="planner-select" title="Select and move items" ><svg class="icon" aria-hidden="true"><use href="#tool-select"/></svg>Select</button>
           <button type="button" id="planner-build" title="Build (B)" aria-controls="planner-tray"><svg class="icon" aria-hidden="true"><use href="#tool-build"/></svg>Build</button>
           <button type="button" id="planner-draw-wall" title="Draw wall (W)" ><svg class="icon" aria-hidden="true"><use href="#tool-wall"/></svg>Walls</button>
+          <button type="button" id="planner-flow" title="Passenger flow (F) · Busy areas are estimated from shared routes" aria-pressed="false"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.5"/><path d="M8 6h8a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h13m-4-4 4 4-4 4"/></svg>Flow</button>
           <button type="button" id="planner-demolish" title="Remove items (X)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
         </div>
       </div>
