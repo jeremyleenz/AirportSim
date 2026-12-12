@@ -186,9 +186,7 @@ const world = (() => {
     return result;
   }
 
-  function createRenderer(canvas) {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
-    if (!gl) throw new Error("WebGL 2 is unavailable");
+  function createWebGLRenderer(canvas, gl) {
     const scene = program(gl, `
       layout(location=0) in vec3 position;
       layout(location=1) in vec3 normal;
@@ -286,12 +284,138 @@ const world = (() => {
       }
     }
 
+    return (objects, view) => {
+      const halfW = view.width / (2 * view.scale), halfH = view.height / (2 * view.scale);
+      const viewMatrix = matrix(cameraX, cameraY, cameraZ, halfW, halfH,
+        -.01 + 2 * view.x / view.width, -.02 - 2 * view.y / view.height);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+      gl.viewport(0, 0, 2048, 2048);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(shadow);
+      gl.uniformMatrix4fv(shadowLoc.sun, false, lightMatrix);
+      draw(objects, shadowLoc, true);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(.47, .55, .48, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(scene);
+      gl.bindTexture(gl.TEXTURE_2D, depthMap);
+      gl.uniform1i(sceneLoc.depthMap, 0);
+      gl.uniformMatrix4fv(sceneLoc.camera, false, viewMatrix);
+      gl.uniformMatrix4fv(sceneLoc.sun, false, lightMatrix);
+      gl.uniform3fv(sceneLoc.light, lightZ);
+      draw(objects, sceneLoc, false);
+    };
+  }
+
+  // Draw to the same canvas and use the same projection and picking when
+  // the browser can't create a WebGL context. Cap the pixel count for CPUs.
+  function createSoftwareRenderer(canvas) {
+    const context = canvas.getContext("2d", {alpha: false});
+    if (!context) throw new Error("No canvas renderer is available");
+    let frame, pixels, depth, background, backgroundDepth, lastView, lastObjects;
+    const pack = (r, g, b) => 0xff000000 | (b << 16) | (g << 8) | r;
+    const scaleChannel = (color, ambient, sunlight) => Math.min(255, Math.round(255 * color * (ambient + sunlight)));
+    const screen = new Float64Array(9);
+
+    function drawObject(object, view, width, height, density) {
+      if (object.pickOnly) return;
+      const unrotate = inverseModelRotation(object);
+      const right = unrotate(cameraX), down = unrotate(cameraY).map(value => -value);
+      const forward = unrotate(cameraZ), sunlight = unrotate(lightZ), up = unrotate([0, 1, 0]);
+      const position = [object.x || 0, object.y || 0, object.z || 0];
+      const left = (view.width * .495 + view.x + dot(cameraX, position) * view.scale) * density;
+      const top = (view.height * .51 + view.y - dot(cameraY, position) * view.scale) * density;
+      const originDepth = dot(cameraZ, position);
+      const scale = view.scale * density;
+      const {data} = object.mesh;
+      for (let i = 0; i < data.length; i += 27) {
+        for (let vertex = 0; vertex < 3; vertex++) {
+          const index = i + vertex * 9, target = vertex * 3;
+          const x = data[index], y = data[index + 1], z = data[index + 2];
+          screen[target] = left + (right[0] * x + right[1] * y + right[2] * z) * scale;
+          screen[target + 1] = top + (down[0] * x + down[1] * y + down[2] * z) * scale;
+          screen[target + 2] = originDepth + forward[0] * x + forward[1] * y + forward[2] * z;
+        }
+        const [ax, ay, az, bx, by, bz, cx, cy, cz] = screen;
+        const leftPixel = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - .5));
+        const rightPixel = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx) - .5));
+        const topPixel = Math.max(0, Math.ceil(Math.min(ay, by, cy) - .5));
+        const bottomPixel = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - .5));
+        if (leftPixel > rightPixel || topPixel > bottomPixel) continue;
+
+        const abX = bx - ax, abY = by - ay, acX = cx - ax, acY = cy - ay;
+        const area = abX * acY - abY * acX;
+        if (Math.abs(area) < 1e-8) continue;
+        const normalX = data[i + 3], normalY = data[i + 4], normalZ = data[i + 5];
+        const diffuse = Math.max(0, normalX * sunlight[0] + normalY * sunlight[1] + normalZ * sunlight[2]);
+        const sky = Math.max(0, normalX * up[0] + normalY * up[1] + normalZ * up[2]) * .055;
+        const color = pack(scaleChannel(data[i + 6], .745 + sky, diffuse * .224),
+          scaleChannel(data[i + 7], .79 + sky, diffuse * .205),
+          scaleChannel(data[i + 8], .815 + sky, diffuse * .175));
+        const stepU = acY / area, stepV = -abY / area;
+        for (let y = topPixel; y <= bottomPixel; y++) {
+          const dx = leftPixel + .5 - ax, dy = y + .5 - ay;
+          let u = (dx * acY - dy * acX) / area, v = (abX * dy - abY * dx) / area;
+          let pixel = y * width + leftPixel;
+          for (let x = leftPixel; x <= rightPixel; x++, pixel++, u += stepU, v += stepV) {
+            if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) continue;
+            const distance = az + u * (bz - az) + v * (cz - az);
+            if (distance < depth[pixel] || Math.abs(distance) > clipDepth) continue;
+            depth[pixel] = distance;
+            pixels[pixel] = color;
+          }
+        }
+      }
+    }
+
+    return (objects, view, staticCount) => {
+      const {width, height} = canvas;
+      const density = width / Math.max(1, view.width);
+      if (!frame || frame.width !== width || frame.height !== height) {
+        frame = context.createImageData(width, height);
+        pixels = new Uint32Array(frame.data.buffer);
+        depth = new Float32Array(pixels.length);
+        lastView = null;
+      }
+      const cached = staticCount > 0 && lastView && Object.keys(view).every(key => view[key] === lastView[key]) &&
+        lastObjects.length === staticCount && lastObjects.every((object, i) => object === objects[i]);
+      if (cached) {
+        pixels.set(background);
+        depth.set(backgroundDepth);
+      } else {
+        pixels.fill(pack(120, 140, 122));
+        depth.fill(-Infinity);
+        for (let i = 0; i < staticCount; i++) drawObject(objects[i], view, width, height, density);
+        if (staticCount) {
+          background ??= new Uint32Array(pixels.length);
+          backgroundDepth ??= new Float32Array(depth.length);
+          if (background.length !== pixels.length) background = new Uint32Array(pixels.length);
+          if (backgroundDepth.length !== depth.length) backgroundDepth = new Float32Array(depth.length);
+          background.set(pixels);
+          backgroundDepth.set(depth);
+          lastView = {...view};
+          lastObjects = objects.slice(0, staticCount);
+        } else lastView = null;
+      }
+      for (let i = staticCount; i < objects.length; i++) drawObject(objects[i], view, width, height, density);
+      context.putImageData(frame, 0, 0);
+    };
+  }
+
+  function createRenderer(canvas) {
+    const gl = canvas.getContext("webgl2", {antialias: true, alpha: false});
+    const drawScene = gl ? createWebGLRenderer(canvas, gl) : createSoftwareRenderer(canvas);
     const view = {zoom: 1, x: 0, y: 0, scale: 1, width: 1, height: 1};
     let renderedObjects = [];
     let renderedView = {...view};
     function resize() {
       const width = canvas.clientWidth, height = canvas.clientHeight;
-      const density = Math.min(window.devicePixelRatio || 1, 1.65);
+      const density = gl ? Math.min(window.devicePixelRatio || 1, 1.65)
+        : Math.min(1, 880 / Math.max(1, width), 680 / Math.max(1, height));
       const pixelWidth = Math.max(1, Math.round(width * density));
       const pixelHeight = Math.max(1, Math.round(height * density));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -357,35 +481,13 @@ const world = (() => {
       return hit;
     }
 
-    function render(objects, focus) {
+    function render(objects, focus, staticCount = 0) {
       resize();
       if (focus) {
         view.x = -dot(cameraX, focus) * view.scale;
         view.y = dot(cameraY, focus) * view.scale;
       }
-      const halfW = view.width / (2 * view.scale), halfH = view.height / (2 * view.scale);
-      const viewMatrix = matrix(cameraX, cameraY, cameraZ, halfW, halfH,
-        -.01 + 2 * view.x / view.width, -.02 - 2 * view.y / view.height);
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
-      gl.viewport(0, 0, 2048, 2048);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(shadow);
-      gl.uniformMatrix4fv(shadowLoc.sun, false, lightMatrix);
-      draw(objects, shadowLoc, true);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(.47, .55, .48, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(scene);
-      gl.bindTexture(gl.TEXTURE_2D, depthMap);
-      gl.uniform1i(sceneLoc.depthMap, 0);
-      gl.uniformMatrix4fv(sceneLoc.camera, false, viewMatrix);
-      gl.uniformMatrix4fv(sceneLoc.sun, false, lightMatrix);
-      gl.uniform3fv(sceneLoc.light, lightZ);
-      draw(objects, sceneLoc, false);
+      drawScene(objects, view, staticCount);
       renderedObjects = objects;
       renderedView = {...view};
     }

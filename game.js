@@ -1952,7 +1952,7 @@
   for (const id of ["#view-planner", "#report-planner"]) {
     const button = $(id);
     button.disabled = !renderer;
-    if (!renderer) button.title = "The 3D map needs WebGL";
+    if (!renderer) button.title = "The map could not start";
     button.addEventListener("click", event => {
       if (!nextOpening || !plannerPanel.hidden || !renderer) return;
       plannerOpener = event.currentTarget;
@@ -2394,7 +2394,7 @@
     const gate = gates[selectedGate()];
     if (gate) moving.push({mesh: scene.highlight, x: gate.frame.x, z: gate.frame.z, angle: gate.angle, castShadow: false});
     const luggage = baggage.actors(state.luggage, scene.luggage, scene.baggageLoader, scene.baggageTrain, state.now);
-    renderer.render([...scene.fixed, ...moving, ...people, ...luggage]);
+    renderer.render([...scene.fixed, ...moving, ...people, ...luggage], undefined, scene.fixed.length);
     showAircraftSelection(selectedAircraft);
     positionMapLabels(holding, drawAircraftDelays(shiftComplete() ? [] : aircraft));
   }

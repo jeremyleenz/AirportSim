@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
   <link rel="stylesheet" href="styles.css?v=72">
-  <script defer src="renderer.js?v=5"></script>
+  <script defer src="renderer.js?v=6"></script>
   <script defer src="layout.js?v=44"></script>
   <script defer src="airport.js?v=58"></script>
   <script defer src="passengers.js?v=66"></script>
   <script defer src="baggage.js?v=27"></script>
   <script defer src="terminal-planner.js?v=34"></script>
-  <script defer src="game.js?v=127"></script>
+  <script defer src="game.js?v=128"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -94,7 +94,7 @@
         </div>
         <div class="map-hint">Drag to pan <b>·</b> <span class="desktop-zoom-hint">Scroll to zoom</span><span class="touch-zoom-hint">Pinch to zoom</span></div>
       </div>
-      <div id="map-error" class="map-error" hidden>The airport view needs WebGL. Open the game in a browser with hardware acceleration enabled.</div>
+      <div id="map-error" class="map-error" hidden>The airport map could not start. Reload the page to try again.</div>
     </section>
     <aside id="operations" class="operations" aria-label="Airport operations">
       <div class="panel-head"><div class="panel-icon"><svg class="icon"><use href="#tower"/></svg></div><div><p>Control tower</p><h1>Operations</h1></div></div>
