@@ -3,7 +3,7 @@
 function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const {starter, withUpgrades, planningItems, placementArea, placementProblem, movePlacement, constructionCost, partitionAxis, resizePartition,
     upgrades: capacityUpgrades, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges,
-    cafeLayouts, restaurantLayouts} = airportLayouts;
+    cafeLayouts, restaurantLayouts, accessDoorAtEdge, accessDoorSpecs, accessDoorGaps, wallSpanSections} = airportLayouts;
   const {Mesh} = world;
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
@@ -31,10 +31,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const gridStepX = .6, gridStepZ = .5;
   const {floor} = starter.terminal;
   const lift = .9;
-  const protectedTypes = new Set(["wall", "runway", "taxiway", "taxiLink", "road", "parking", "tower"]);
+  const protectedTypes = new Set(["wall", "accessDoor", "runway", "taxiway", "taxiLink", "road", "parking", "tower"]);
   const orientationHints = {
     gate: "Move to any exterior wall · Rotate to change sides", wall: "Drag the arrow or choose Resize",
     partition: "Drag either end to resize · Drag the middle to shift",
+    accessDoor: "Select again to move along an exterior wall · Drag to pan",
     restaurant: "Serves screened passengers",
     taxiway: "Rotate to turn the runway, taxiway and links together",
     taxiLink: "Rotate to turn the runway, taxiway and links together",
@@ -140,7 +141,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         } else dropPreview.objects = dropPreview.objects.filter(model => model.stationId !== selected.id);
       }
     }
-    const objects = [...(wallPreview?.objects ?? grab?.airfieldPreview ?? dropPreview?.objects ?? sceneObjects)];
+    const placingDoor = grab && selected.type === "accessDoor" && dropPreview;
+    if (placingDoor?.candidate && !placingDoor.issue) {
+      placingDoor.objects ??= createAirport(placingDoor.candidate.layout).terminalScene({editing: true});
+    }
+    const objects = [...(wallPreview?.objects ?? grab?.airfieldPreview ?? dropPreview?.objects ?? (placingDoor ? airportObjects : sceneObjects))];
     if (capacityGoal && !grab) {
       const site = capacityGoal.expansion?.site ?? capacityGoal.site;
       if (site?.item) {
@@ -152,7 +157,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     if (draft.bypass) objects.push(draft.bypass);
     if (airfieldPlacement) objects.push(dropPreview.guide);
-    else if (grab && dropPreview) {
+    else if (placingDoor) {
+      const {x, z, outline} = placingDoor;
+      if (outline) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
+    } else if (grab && dropPreview) {
       const {x, z, dx, dz, outline} = dropPreview;
       if (!dropPreview.outside) objects.push({mesh: outline, x, z, castShadow: false, guide: true});
       if (dropPreview.standOutline) objects.push({mesh: dropPreview.standOutline, x, z, castShadow: false, guide: true});
@@ -436,7 +444,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       placedItems = planningItems(draft.layout).filter(item => !item.hidden);
       activeIds = new Set(placedItems.map(item => item.id));
       const pickups = placedItems.flatMap(item => {
-        if (item.spans) return item.spans.map(([from, to]) => {
+        if (item.spans) return wallSpanSections(item.spans, accessDoorGaps(draft.layout, item.id)).map(([from, to]) => {
           const horizontal = item.axis === "z";
           const mesh = new Mesh().rect(horizontal ? (from + to) / 2 : item.x, floor + .091,
             horizontal ? item.z : (from + to) / 2, horizontal ? to - from : .9, horizontal ? .9 : to - from, "#ffffff");
@@ -456,7 +464,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const busy = Boolean(grab || wallTool || demolish);
     structure.hidden = !wallTool?.kind || wallTool.kind === "wing" || !!wallTool.replacement;
     finishes.hidden = structure.hidden || wallTool?.kind !== "floor";
-    for (const button of structure.children) button.setAttribute("aria-pressed", String(wallTool?.kind === button.dataset.tool));
+    for (const button of structure.querySelectorAll("[data-tool]")) button.setAttribute("aria-pressed", String(wallTool?.kind === button.dataset.tool));
     for (const button of finishes.children) {
       button.setAttribute("aria-pressed", String(material === button.dataset.finish));
       const spec = airportLayouts.finishes[button.dataset.finish];
@@ -605,7 +613,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function placementHint() {
     if (selected.type === "gate") return "Point at any exterior wall · Drag to pan";
+    if (selected.type === "accessDoor") return "Place " + selected.label.toLowerCase() + " on an exterior wall · Drag to pan";
     return "Place " + selected.label.toLowerCase() + " · Drag to pan";
+  }
+
+  function distanceToSpan(target, {edge, span: [from, to]}) {
+    const along = target[edge.axis === "x" ? "z" : "x"];
+    return Math.hypot(target[edge.axis] - edge.fixed, Math.max(0, from - along, along - to));
   }
 
   function gateTarget(point, turn) {
@@ -618,11 +632,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       if (sameSide.length) edges.splice(0, edges.length, ...sameSide);
     }
     const target = point ?? original;
-    const score = ({edge, span: [from, to]}) => {
-      const along = target[edge.axis === "x" ? "z" : "x"];
-      return Math.hypot(target[edge.axis] - edge.fixed, Math.max(0, from - along, along - to));
-    };
-    const {edge, span} = edges.sort((a, b) => score(a) - score(b))[0];
+    const {edge, span} = edges.sort((a, b) => distanceToSpan(target, a) - distanceToSpan(target, b))[0];
     const side = edge.turn % 2;
     const axis = side ? "z" : "x";
     const {low, high, offset} = airportLayouts.gateSpanLimits(edge, span, original.seating);
@@ -666,6 +676,41 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     requestRender();
   }
 
+  function accessDoorTarget(position) {
+    const edges = draft.layout.perimeter.flatMap(edge => edge.spans.map(span => ({edge, span})));
+    const nearest = edges.sort((a, b) => distanceToSpan(position, a) - distanceToSpan(position, b))[0];
+    if (!nearest || distanceToSpan(position, nearest) > 3.5) return null;
+    const {edge, span: [from, to]} = nearest;
+    const axis = edge.axis === "x" ? "z" : "x";
+    if (edge.parts.some(part => part.id === selected.edgeId) && Math.abs(position[axis] - selected[axis]) < .25) {
+      return {x: selected.x, z: selected.z, edgeId: selected.edgeId};
+    }
+    const half = accessDoorSpecs[selected.id].width / 2 + .15;
+    const along = to - from < 2 * half ? (from + to) / 2 : snap(position[axis], 0, .5, from + half, to - half);
+    return accessDoorAtEdge(edge, along);
+  }
+
+  function previewAccessDoor(position) {
+    const target = accessDoorTarget(position);
+    if (!target) {
+      const issue = "Point at an exterior wall.";
+      dropPreview = {issue, price: issue};
+      setMessage(issue, true);
+      requestRender();
+      return;
+    }
+    const {x, z, edgeId} = target;
+    if (dropPreview?.x === x && dropPreview.z === z && dropPreview.edgeId === edgeId) return;
+    const unchanged = x === selected.x && z === selected.z && edgeId === selected.edgeId;
+    const candidate = unchanged ? draft : candidateAt(target);
+    const issue = draftProblem(candidate.layout);
+    const item = planningItems(candidate.layout).find(item => item.id === selected.id);
+    dropPreview = {x, z, edgeId, candidate, issue, price: issue || previewPrice(candidate),
+      outline: footprint(item, issue ? "#d0604d" : "#ffb74a")};
+    setMessage(issue || placementHint(), !!issue);
+    requestRender();
+  }
+
   function updatePointer(point, panning = false) {
     lastPointer = point;
     if (grab.airfieldPreview) return;
@@ -673,6 +718,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const position = projectPoint(point, height);
     if (selected.type === "gate") {
       previewGate(gateTarget(position));
+      if (!panning) showTip(point, dropPreview.price, !!dropPreview.issue);
+      return;
+    }
+    if (selected.type === "accessDoor") {
+      previewAccessDoor(position);
       if (!panning) showTip(point, dropPreview.price, !!dropPreview.issue);
       return;
     }
@@ -1214,7 +1264,9 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   }
 
   structure.addEventListener("click", event => {
-    if (event.target.dataset.tool) startWall(null, event.target.dataset.tool);
+    const {tool, accessDoor} = event.target.dataset;
+    if (tool) startWall(null, tool);
+    if (accessDoor && beginMove(accessDoor)) canvas.focus({preventScroll: true});
   });
   finishes.addEventListener("click", event => {
     if (!event.target.dataset.finish) return;
@@ -1335,6 +1387,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function previewAtOrigin() {
     if (selected.type === "gate") return previewGate(selected);
+    if (selected.type === "accessDoor") return previewAccessDoor(selected);
     const candidate = grab.plan ?? draft;
     const issue = draftProblem(candidate.layout);
     const {x, z} = selected;
@@ -1555,6 +1608,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (!selected || !Object.hasOwn(moves, event.key) || grab || wallTool || ["partition", "door"].includes(selected.type)) return;
     event.preventDefault();
     const [dx, dz] = moves[event.key], {x, z} = selected;
+    if (selected.type === "accessDoor") {
+      const target = accessDoorTarget({x: x + dx, z: z + dz});
+      if (!target || target.x === x && target.z === z && target.edgeId === selected.edgeId) return;
+      const candidate = candidateAt(target);
+      const issue = draftProblem(candidate.layout);
+      if (issue) setMessage(issue, true);
+      else commit(candidate);
+      return;
+    }
     const {left, right, back, front} = placementArea(selected, draft.layout);
     const candidate = candidateAt({x: Math.min(right, Math.max(left, x + dx)), z: Math.min(front, Math.max(back, z + dz))});
     const issue = draftProblem(candidate.layout);

@@ -655,7 +655,7 @@ test("arrivals collect bags from a carousel in the former café and use the exit
 function clearInterior() {
   const empty = {};
   for (const item of planningItems(withUpgrades({}))) {
-    if (item.hidden || item.ground || item.type === "wall") continue;
+    if (item.hidden || item.ground || ["wall", "accessDoor"].includes(item.type)) continue;
     empty[item.id] = {x: item.x, z: item.z, removed: true};
   }
   return empty;
@@ -1216,6 +1216,56 @@ test("a wing keeps the entrance clear and closes off a security bypass before ap
   assert.match(placementProblem(plan({}, bypass).layout), /without screening/);
   bypass["partition-1"] = {...bypass["partition-1"], x: initial.layout.terminal.left - 10};
   assert.equal(placementProblem(plan({}, bypass).layout), "");
+});
+
+test("passengers use a relocated wing entrance and side exit after saving the layout", () => {
+  const base = withUpgrades({});
+  const placements = {"wing-1": {parent: "wall-front", from: -4, to: 5, depth: 6},
+    "arrivals-exit": airportLayouts.accessDoorAtEdge(base.exterior.find(edge => edge.id === "wall-east"), 22)};
+  const wing = withUpgrades({}, {placements});
+  placements["terminal-entrance"] = airportLayouts.accessDoorAtEdge(wing.exterior.find(edge => edge.id === "wing-1-front"), 0);
+  const saved = readPlacements({}, placements);
+  assert.ok(saved);
+  const layout = withUpgrades({}, {placements: saved});
+  assert.equal(placementProblem(layout), "");
+  const enlarged = move({}, saved, "wing-1-front", {z: 37.91});
+  assert.equal(withUpgrades({}, {placements: enlarged}).accessDoors[0].z, 37.91);
+  const airport = createAirport(layout);
+  const [entrance, exit] = layout.accessDoors;
+  const models = airport.terminalScene();
+  for (const door of [entrance, exit]) {
+    assert.ok(models.some(model => model.stationId === door.id && model.x === door.x && model.z === door.z));
+  }
+  const passengers = createPassengerFlow(airport), flow = passengers.create();
+  const departure = {manifest: passengers.manifest(8, 0, 4), gate: 0, stage: "boarding", departure: 300};
+  const arrival = {manifest: [], gate: 1, stage: "deplaning", passengers: 0, incomingPassengers: 4, carousel: null};
+  passengers.startDeplaning(arrival, 0);
+  let entered = false, exited = false;
+  for (let tick = 1; tick <= 1200; tick++) {
+    passengers.advance([departure, arrival], flow, tick / 10, .1, () => {}, () => { arrival.stage = "parked"; });
+    entered ||= departure.manifest.some(person => person.position?.[2] > entrance.z && person.position[1] < airport.floor);
+    exited ||= flow.arrivals.some(({person}) => person.position[0] > exit.x && person.position[1] < airport.floor);
+  }
+  assert.ok(entered && exited);
+  assert.ok(departure.manifest.every(person => person.zone === "boarded"));
+  assert.equal(flow.arrivals.length, 0);
+});
+
+test("moving access doors cannot strand passengers or open a route around screening", () => {
+  const base = withUpgrades({});
+  const at = (edgeId, along) => airportLayouts.accessDoorAtEdge(base.exterior.find(edge => edge.id === edgeId), along);
+  const doors = {"terminal-entrance": at("wall-front", -2), "arrivals-exit": at("wall-east", 22)};
+  const layout = placements => withUpgrades({}, {placements});
+  const wall = (x, z, endX, endZ) => ({x, z, endX, endZ});
+  const trappedExit = layout({...doors, "partition-1": wall(23.7, 20, 23.7, 24),
+    "partition-2": wall(23.7, 20, base.baggageClaim.outerX, 20), "partition-3": wall(23.7, 24, base.baggageClaim.outerX, 24)});
+  assert.equal(placementProblem(trappedExit, {draft: true}), "");
+  assert.match(placementProblem(trappedExit), /reach the arrivals exit/);
+
+  const wing = {...doors, "wing-1": {parent: "wall-front", from: -4, to: 5, depth: 6}};
+  wing["terminal-entrance"] = airportLayouts.accessDoorAtEdge(layout(wing).exterior.find(edge => edge.id === "wing-1-front"), 0);
+  assert.match(placementProblem(layout({...wing, "partition-1": wall(-4, 31, 5, 31)})), /entrance to check-in/);
+  assert.match(placementProblem(layout({...doors, "terminal-entrance": at("wall-west", 21)})), /without screening/);
 });
 
 test("loose tables serve a reachable café or supply ordinary seats near a gate", () => {

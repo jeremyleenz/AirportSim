@@ -458,11 +458,13 @@
   let mapPins = gates.map(makeMapPin);
   function buildMapSigns() {
     if (!renderer) return [];
-    const {airsideExit, restroomLabel, sharedSeats, security, checkIn, entranceZ} = airport.terminalPaths;
+    const {entrance, airsideExit, restroomLabel, sharedSeats, security, checkIn} = airport.terminalPaths;
+    const entryLabel = airportLayouts.accessDoorPoint(entrance, 0, 3.25);
+    const exitLabel = airportLayouts.accessDoorPoint(airsideExit, 0, 3.45);
     const runwayLabel = airport.airfieldPose(airport.runwayX - 22, airport.runwayZ - 9.4, 0);
     return [
-      createLabel("ENTRANCE", -2.2, 1.1, entranceZ + 3.15, "entrance"),
-      createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
+      createLabel("ENTRANCE", entryLabel.x, 1.1, entryLabel.z, "entrance"),
+      createLabel("ARRIVALS EXIT", exitLabel.x, 1.2, exitLabel.z),
       createLabel("BAGGAGE CLAIM", ...airport.baggageClaim.label, "baggageClaim"),
       ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
       ...airport.terminalPaths.restaurantLabels.map(({id, x, z}) => ({

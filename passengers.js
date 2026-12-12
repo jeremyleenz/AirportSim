@@ -2,11 +2,10 @@
 
 function createPassengerFlow(airport) {
   const {gates, floor, terminalPaths, baggageClaim} = airport;
-  const {queueRows, queueSpacing, bridgePath, boardingPath, boardingExit, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, airsideExit,
-    concourseLeft, concourseRight, restroomStalls, entranceZ, corridorZ, security: securityLayout} = terminalPaths;
+  const {queueRows, queueSpacing, bridgePath, boardingPath, boardingExit, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, entrance, airsideExit,
+    concourseLeft, concourseRight, restroomStalls, corridorZ, security: securityLayout} = terminalPaths;
   const pace = 4.1;
-  const {deskExit, screeningApproach, screeningExit, stationPoint} = airportLayouts;
-  const entranceLanes = [-6, -2, 2, 6];
+  const {deskExit, screeningApproach, screeningExit, stationPoint, accessDoorPoint, accessRampLength, accessApproachLength} = airportLayouts;
   const cafeCorridorZ = 17.7;
   const boardingSpacing = .64;
   const preboardingLeadTime = 34;
@@ -19,10 +18,28 @@ function createPassengerFlow(airport) {
   const deplaneInterval = .32;
   const departureWaitingZones = new Set(["concourse", "cafe", "sharedSeats", "otherGate", "gate"]);
   const point = (x, z) => [x, floor, z];
-  const {route: routeAroundWall, open} = terminalPaths.walkingMap;
-  const entranceSpots = makeEntranceSpots().filter(spot => open(spot.position));
-  const arrivalExitPath = [point(airsideExit.x, airsideExit.thresholdZ),
-    [airsideExit.x, .04, airsideExit.z], [airsideExit.x, .04, airsideExit.z + 1.44]];
+  const {route: routeAroundWall, routesFrom, open} = terminalPaths.walkingMap;
+  const doorPoint = (door, along = 0, outside = 0, height = floor) => {
+    const {x, z} = accessDoorPoint(door, along, outside);
+    return [x, height, z];
+  };
+  const entranceLanes = terminalPaths.walkingMap.entranceLanes();
+  const entranceRoute = entranceLanes[0] && routesFrom(entranceLanes[0]);
+  const entranceSpots = makeEntranceSpots();
+  const arrivalExitPath = [doorPoint(airsideExit), doorPoint(airsideExit, 0, accessRampLength, .04),
+    doorPoint(airsideExit, 0, accessApproachLength, .04)];
+
+  function entranceApproach(threshold, distance) {
+    const outside = doorPoint(entrance, 0, distance, .04);
+    outside[0] += threshold[0] - entrance.x;
+    outside[2] += threshold[2] - entrance.z;
+    return outside;
+  }
+
+  function nearestEntrance([x, , z]) {
+    return entranceLanes.reduce((best, lane) => Math.hypot(lane[0] - x, lane[2] - z) < Math.hypot(best[0] - x, best[2] - z)
+      ? lane : best, entranceLanes[0]);
+  }
 
   function manifest(capacity, arrivalStart, arrivalEnd, lateTimes = []) {
     const people = [];
@@ -61,6 +78,18 @@ function createPassengerFlow(airport) {
     const spots = [];
     const count = 30;
     const spacingSquared = .56 ** 2;
+    if (!entranceRoute) return spots;
+    if (entrance.custom) {
+      for (let attempt = 0; attempt < count * 100 && spots.length < count; attempt++) {
+        const along = (sample() - .5) * (entrance.width + 5);
+        const position = doorPoint(entrance, along, -(.7 + 3.8 * sample()));
+        if (Math.abs(along) < entrance.width / 2 || !open(position) ||
+            spots.some(({position: [x, , z]}) => (x - position[0]) ** 2 + (z - position[2]) ** 2 < spacingSquared) ||
+            !entranceRoute(position).length) continue;
+        spots.push({position, angle: Math.PI + (sample() - .5) * 2.8, seated: false});
+      }
+      return spots;
+    }
     const left = -11.9, right = Math.min(11.4, concourseRight);
     const stationAreas = [terminalPaths.checkIn, securityLayout].flatMap(({banks, width}) =>
       banks.map(bank => {
@@ -71,14 +100,14 @@ function createPassengerFlow(airport) {
     for (let attempt = 0; attempt < count * 100 && spots.length < count; attempt++) {
       const x = left + (right - left) * sample();
       const near = corridorZ - .74;
-      const z = near + (Math.min(entranceZ - .28, corridorZ + .95) - near) * sample();
+      const z = near + (Math.min(entrance.z - .28, corridorZ + .95) - near) * sample();
       // Keep the walking aisle clear, and use space beside the stations where their queues do not reach.
       const besideStations = z <= corridorZ - .42 && stationAreas.every(area => Math.abs(area.x - x) > area.clearance);
       const alongFrontWall = z >= corridorZ + .42;
-      const inTravelLane = Math.abs(x) <= .55 || entranceLanes.some(lane => Math.abs(x - lane) <= .34);
+      const inTravelLane = Math.abs(x) <= .55 || entranceLanes.some(([lane]) => Math.abs(x - lane) <= .34);
       if ((!besideStations && !alongFrontWall) || inTravelLane ||
           spots.some(({position: [px, , pz]}) => (px - x) ** 2 + (pz - z) ** 2 < spacingSquared)) continue;
-      spots.push({position: point(x, z), angle: Math.PI + (sample() - .5) * 2.8, seated: false});
+      if (open(point(x, z))) spots.push({position: point(x, z), angle: Math.PI + (sample() - .5) * 2.8, seated: false});
     }
     return spots;
   }
@@ -777,14 +806,12 @@ function createPassengerFlow(airport) {
   }
 
   function showEntranceWaiter(person, flow) {
+    if (!entranceLanes.length) return false;
     const spot = reserve(person, flow.entranceSpots, 7);
     if (!spot) return false;
-    const [x, , z] = spot.position;
-    const doorX = Math.max(-8.5, Math.min(8.5, x));
-    person.position = point(doorX, entranceZ);
-    const path = doorX === x && z > corridorZ ? [spot.position]
-      : [point(doorX, corridorZ), point(x, corridorZ), spot.position];
-    walk(person, path);
+    const threshold = nearestEntrance(spot.position);
+    person.position = entranceApproach(threshold, accessRampLength);
+    walk(person, [threshold, spot.position]);
     return true;
   }
 
@@ -795,6 +822,7 @@ function createPassengerFlow(airport) {
   }
 
   function advanceEntrance(flights, flow, now) {
+    if (!entranceLanes.length) return false;
     const queue = findLine(flow.checkIn);
     if (!queue) {
       let changed = false;
@@ -809,26 +837,24 @@ function createPassengerFlow(airport) {
     if (now < flow.nextEntry) return false;
     const person = flow.entrance.shift() ?? nextPassenger(flights, now);
     if (!person) return false;
-    const entranceX = person.position?.[0] ?? entranceLanes[flow.entrancesUsed++ % entranceLanes.length];
-    person.position ??= point(entranceX, entranceZ);
+    const threshold = person.position ? nearestEntrance(person.position) : entranceLanes[flow.entrancesUsed++ % entranceLanes.length];
+    person.position ??= entranceApproach(threshold, accessRampLength);
+    const entry = person.position[1] < floor ? [threshold] : [];
     if (leaveSpot(person)) fillEntranceSpots(flow);
     person.zone = "checkIn";
     scheduleRestroomVisit(person, now, 18, 105);
     queue.line.people.push(person);
-    walk(person, [point(entranceX, corridorZ), ...queueEntry(queue.bank, queue.line)]);
+    walk(person, [...entry, ...queueEntry(queue.bank, queue.line)]);
     flow.nextEntry = now + .17;
     return true;
   }
 
   function exitPath(person, queue) {
-    const {zone, spot, route, position: [x, , z]} = person;
-    if (zone === "entrance") {
-      const doorX = Math.max(-8.5, Math.min(8.5, x));
-      const outside = point(doorX, entranceZ + .6);
-      return doorX === x && z > corridorZ ? [outside] : [point(x, corridorZ), point(doorX, corridorZ), outside];
-    }
-    if (zone === "checkIn" || zone === "landside" || (zone === "security" && z >= securityLayout.checkpointZ)) {
-      return [point(x, corridorZ), point(0, corridorZ), point(0, entranceZ + .6)];
+    const {zone, spot, route, position: [, , z]} = person;
+    if (zone === "entrance" || zone === "checkIn" || zone === "landside" || (zone === "security" && z >= securityLayout.checkpointZ)) {
+      const threshold = nearestEntrance(person.position);
+      return [...(person.position[1] >= floor ? [threshold] : []),
+        entranceApproach(threshold, accessRampLength), entranceApproach(threshold, accessApproachLength)];
     }
     const toExit = arrivalExitPath;
     if (person.cafeUntil !== undefined) return [...leaveCafePath(person), ...toExit];
