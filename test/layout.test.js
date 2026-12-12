@@ -246,3 +246,130 @@ test("an old counter overlap is flagged for editing without erasing the saved ai
   const cleared = move({}, placements, "plant-new-1", {x: -23, z: 26.5});
   assert.equal(placementProblem(withUpgrades({}, {placements: cleared})), "");
 });
+
+test("desks, screening lanes and boarding queues work end to end in all four orientations", () => {
+  for (const turn of [0, 1, 2, 3]) {
+    const placements = {
+      "security-1": {x: [-6.75, -10.35, -7.35, -5.55][turn], z: [20.7, 23.725, 28.145, 23.725][turn], turn},
+      "security-2": {x: -.75, z: 20.7},
+      "check-in-2": {x: [7.05, 7.05, 8.85, 11.25][turn], z: [21.25, 23.685, 26.95, 23.685][turn], turn},
+      A01: {x: -25, z: -4.75, turn}
+    };
+    if (turn === 2) placements["wall-front"] = {x: 0, z: 32.91};
+    const saved = readPlacements({}, placements);
+    assert.ok(saved, placementProblem(withUpgrades({}, {placements})));
+    const layout = withUpgrades({}, {placements: saved});
+    const airport = createAirport(layout);
+    const models = airport.terminalScene();
+    for (const id of ["check-in-2", "security-1", "A01"]) {
+      const item = planningItems(layout).find(item => item.id === id);
+      assert.equal(item.turn, turn);
+      assert.equal(item.rotations, 4);
+      assert.ok(models.some(model => model.stationId === id && model.angle === turn * Math.PI / 2));
+      if (id !== "A01") assert.equal(item.width > item.depth, Boolean(turn % 2));
+    }
+
+    const passengers = createPassengerFlow(airport);
+    const flow = passengers.create();
+    for (const bank of [...flow.checkIn, ...flow.security]) {
+      bank.status = ["check-in-2", "security-1"].includes(bank.id) ? "open" : "closed";
+    }
+    const flight = {manifest: passengers.manifest(12, 0, 4), gate: 0, stage: "boarding", departure: 300};
+    let checkedIn = 0, screened = false;
+    const desk = placements["check-in-2"];
+    const onCheckedIn = (person, z, x) => {
+      checkedIn++;
+      const [bagX, , bagZ] = airport.luggageFromDesk(x, z)[0];
+      const [dx, dz] = airportLayouts.rotateOffset(-.22, 0, turn);
+      assert.equal(bagX, desk.x + dx);
+      assert.equal(bagZ, desk.z + dz);
+    };
+    for (let tick = 1; tick <= 1200 && flight.manifest.some(person => person.zone !== "boarded"); tick++) {
+      passengers.advance([flight], flow, tick / 10, .1, () => {}, () => {}, onCheckedIn);
+      const person = flight.manifest.find(p => p.securityBag && p.route?.zone === "concourse");
+      if (person && !screened) {
+        assert.equal(person.securityBag.lane.turn, turn);
+        const [x, , z] = person.route.points.at(-1);
+        assert.equal(x, layout.security.banks[0].exitX);
+        assert.ok(z < layout.walls.screenedWall);
+        screened = true;
+      }
+    }
+    assert.equal(checkedIn, flight.manifest.length);
+    assert.ok(screened);
+    assert.equal(flow.screenedWalk.passengers, flight.manifest.length);
+    assert.ok(flight.manifest.every(person => person.zone === "boarded"));
+  }
+});
+
+test("sideways queues reserve the whole aisle and follow a moved screening wall", () => {
+  const lane = {"security-1": {x: -10.35, z: 23.725, turn: 1}};
+  assert.match(placementProblem(withUpgrades({}, {placements: lane})), /walking aisle between/);
+  const placements = {...lane, "security-2": {x: -.75, z: 20.7}, "check-in-2": {x: 7.05, z: 23.685, turn: 1}};
+  const blocked = {...placements, "plant-new-1": {x: -11.95, z: 21.7}};
+  assert.match(placementProblem(withUpgrades({}, {placements: blocked})), /queues clear/);
+  const shifted = move({}, placements, "wall-screening", {z: 20.2});
+  assert.ok(readPlacements({}, shifted));
+  for (const id of ["check-in-2", "security-1"]) {
+    assert.equal(shifted[id].turn, 1);
+    assert.ok(Math.abs(shifted[id].z - placements[id].z + .5) < 1e-8);
+  }
+});
+
+test("quarter-turned cafés keep their tables and have an aisle back to the concourse", () => {
+  for (const turn of [1, 3]) {
+    const standard = {cafe: {x: -25, z: 28.65, turn}};
+    assert.match(placementProblem(withUpgrades({}, {placements: standard})), /compact café/);
+    for (const placements of [
+      {...standard, "wall-front": {x: 0, z: 39.41}},
+      {cafe: {x: -25, z: 23.45, turn, seating: "compact"}}
+    ]) {
+      const saved = readPlacements({}, placements);
+      assert.ok(saved);
+      const layout = withUpgrades({}, {placements: saved});
+      const unit = planningItems(layout).find(item => item.id === "cafe");
+      assert.equal(unit.depth, layout.cafe.width);
+      assert.equal(unit.width, layout.cafe.depth);
+      const seats = createAirport(layout).terminalPaths.cafeSeats;
+      assert.equal(seats.length, placements.cafe.seating === "compact" ? 6 : 10);
+      for (const spot of seats) {
+        assert.equal(spot.access[0][2], spot.position[2]);
+        assert.equal(spot.access.at(-1)[2], 17.7);
+      }
+    }
+  }
+});
+
+test("rotated claim equipment, restroom doors and drawn walls retain their geometry", () => {
+  for (const turn of [1, 3]) {
+    const placements = {
+      "carousel-1": {x: 15.35, z: turn === 1 ? 20.3 : 19.3, turn},
+      "claim-seats-1-1": {removed: true, x: 19, z: 24.35},
+      "claim-seats-2-1": {x: 23.25, z: 21.5, turn},
+      "wall-west": {x: -46.95, z: 0},
+      "extra-restrooms": {x: -42, z: 12, turn},
+      A02: {x: 0, z: -4.75, seating: "open"},
+      "concourse-restrooms-stall-1": {x: 6, z: 13, turn},
+      "partition-1": {x: -34, z: 22, endX: -32, endZ: 22}
+    };
+    const changed = move({}, placements, "partition-1", {turn: 1});
+    const saved = readPlacements({}, changed);
+    assert.ok(saved, placementProblem(withUpgrades({}, {placements: changed})));
+    const layout = withUpgrades({}, {placements: saved});
+    assert.equal(layout.drawnWalls[0].x, layout.drawnWalls[0].endX);
+    assert.equal(Math.abs(layout.drawnWalls[0].z - layout.drawnWalls[0].endZ), 2);
+    const airport = createAirport(layout);
+    const belt = airport.baggageClaim.carousels[0];
+    assert.equal(belt.loop[0][0], belt.loop[9][0] + (turn === 1 ? -1.1 : 1.1));
+    assert.ok(Math.abs(belt.loop[0][2] - belt.loop[9][2]) > 6);
+    assert.equal(belt.feed.at(-1)[2], belt.loop[0][2]);
+    assert.equal(belt.waitingSpots[0].pickup[2], belt.waitingSpots[0].position[2]);
+    const seats = airport.baggageClaim.claimSeats;
+    assert.equal(seats[0].position[0], seats.at(-1).position[0]);
+    for (const stall of airport.terminalPaths.restroomStalls.filter(stall => placements[stall.id] || stall.id.startsWith("extra-"))) {
+      assert.equal(stall.exitAngle, turn * Math.PI / 2);
+      assert.equal(stall.entryPath.at(-1)[2], stall.position[2]);
+      assert.equal(Math.sign(stall.entryPath.at(-1)[0] - stall.position[0]), turn === 1 ? 1 : -1);
+    }
+  }
+});

@@ -2,10 +2,10 @@
 
 function createPassengerFlow(airport) {
   const {gates, floor, terminalPaths, baggageClaim} = airport;
-  const {queueRows, queueSpacing, bridgePath, boardingPath, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, airsideExit,
+  const {queueRows, queueSpacing, bridgePath, boardingPath, boardingExit, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, airsideExit,
     concourseLeft, concourseRight, restroomStalls, entranceZ, corridorZ, drawnWalls, security: securityLayout} = terminalPaths;
   const pace = 4.1;
-  const {deskExit, screeningApproach, screeningExit} = airportLayouts;
+  const {deskExit, screeningApproach, screeningExit, stationPoint} = airportLayouts;
   const entranceLanes = [-6, -2, 2, 6];
   const cafeCorridorZ = 17.7;
   const boardingSpacing = .64;
@@ -70,7 +70,11 @@ function createPassengerFlow(airport) {
     const spacingSquared = .56 ** 2;
     const left = -11.9, right = Math.min(11.4, concourseRight);
     const stationAreas = [terminalPaths.checkIn, securityLayout].flatMap(({banks, width}) =>
-      banks.map(({x}) => ({x, clearance: width / 2 + .36})));
+      banks.map(bank => {
+        const start = stationPoint(bank, bank.x, bank.baseZ)[0];
+        const end = stationPoint(bank, bank.x, (bank.front ?? securityLayout.front) + queueSpacing * (queueRows - 1))[0];
+        return {x: (start + end) / 2, clearance: Math.abs(start - end) / 2 + width / 2 + .36};
+      }));
     for (let attempt = 0; attempt < count * 100 && spots.length < count; attempt++) {
       const x = left + (right - left) * sample();
       const near = corridorZ - .74;
@@ -95,15 +99,15 @@ function createPassengerFlow(airport) {
     }
 
     function banks(layout) {
-      return layout.banks.slice().sort(leftToRight).map(({id, x, desks, front = layout.front, deskZ}, index) => ({
-        id, x, front, deskZ, cursor: 0, service: null, status: index ? "closed" : "open", desks,
-        lines: [-.36, -.12, .12, .36].map(offset => ({x: x + offset * layout.width, people: []}))
+      return layout.banks.slice().sort(leftToRight).map((bank, index) => ({
+        ...bank, front: bank.front ?? layout.front, cursor: 0, service: null, status: index ? "closed" : "open",
+        lines: [-.36, -.12, .12, .36].map(offset => ({x: bank.x + offset * layout.width, people: []}))
       }));
     }
     const flow = {
       checkIn: banks(terminalPaths.checkIn),
       security: banks(securityLayout),
-      boarding: gates.map(({x}, gate) => ({...makeBoardingLine(x), spots: makeLounge(x, gate)})),
+      boarding: gates.map(({x}, gate) => ({...makeBoardingLine(x, gates[gate].turn), spots: makeLounge(x, gate)})),
       sharedSeats: sharedSeats.map(spot => ({...spot})),
       cafe: cafeSeats.map(spot => ({...spot})),
       restrooms: restroomStalls.map(stall => ({...stall, owner: null})),
@@ -119,8 +123,22 @@ function createPassengerFlow(airport) {
     return flow;
   }
 
+  function bankPoint(bank, x, z) {
+    return point(...stationPoint(bank, x, z));
+  }
+
   function queueSpot(bank, line, index) {
-    return point(line.x, bank.front + queueSpacing * index);
+    return bankPoint(bank, line.x, bank.front + queueSpacing * index);
+  }
+
+  function queueEntry(bank, line) {
+    if (!bank.turn) return [point(line.x, corridorZ)];
+    const tail = bankPoint(bank, line.x, bank.front + queueSpacing * (queueRows - 1) + .6);
+    if (bank.turn === 2) {
+      const sideX = bank.x + 2.05;
+      return [point(sideX, corridorZ), point(sideX, tail[2]), tail];
+    }
+    return [point(tail[0], corridorZ), tail];
   }
 
   function findLine(banks) {
@@ -145,8 +163,8 @@ function createPassengerFlow(airport) {
       const queue = findLine([bank]);
       if (!queue) continue;
       const {line} = queue;
-      const entry = point(line.x, corridorZ);
-      const walk = timeToCorridor + travelTime(corridorExit, [entry, queueSpot(bank, line, 0)]);
+      const entry = queueEntry(bank, line);
+      const walk = timeToCorridor + travelTime(corridorExit, [...entry, queueSpot(bank, line, 0)]);
       const waiting = bank.lines.reduce((total, queueLine) => total + queueLine.people.length, 0);
       const busyFor = bank.service ? Math.max(0, (bank.service.finishesAt ?? now + screeningCycle) - now) : 0;
       // Each lane's queues share one scanner and can advance while the passenger walks.
@@ -186,9 +204,12 @@ function createPassengerFlow(airport) {
       }
     }
 
-    addStanding(walkwayEdge, 110);
+    const turned = gates[gate].turn;
+    // The turned queue uses the front of the lounge for its approach.
+    const side = lounge.benches.length ? [[.65, 8.14, 13.55, 14.9]] : [[-7.15, -6.62, 9.15, 14.9]];
+    addStanding(turned ? side : walkwayEdge, 110);
     const concourseStanding = standing.slice();
-    addStanding(betweenSeats, 110);
+    if (!turned || lounge.benches.length) addStanding(turned ? betweenSeats.slice(0, 1) : betweenSeats, 110);
     return {seats, standing, concourseStanding};
   }
 
@@ -320,7 +341,7 @@ function createPassengerFlow(airport) {
   }
 
   function cafeExit(spot) {
-    if (spot.access) return spot.access;
+    if (spot.access) return spot.access.slice();
     const doorX = spot.doorX ?? cafeDoorX;
     return [point(spot.position[0], spot.aisleZ), point(doorX, spot.aisleZ), point(doorX, cafeCorridorZ)];
   }
@@ -590,12 +611,12 @@ function createPassengerFlow(airport) {
     return route.reduce((length, next, i) => length + lengthBetween(i ? route[i - 1] : start, next), 0) / pace;
   }
 
-  function makeBoardingLine(x) {
+  function makeBoardingLine(x, turn) {
     const points = boardingPath(x);
     const offsets = [0];
     for (let i = 1; i < points.length; i++) offsets.push(offsets[i - 1] + lengthBetween(points[i - 1], points[i]));
     const length = offsets.at(-1);
-    return {points, offsets, length, snakeEnd: points.length - 2, capacity: Math.floor(length / boardingSpacing),
+    return {points, offsets, length, turn, snakeEnd: points.length - 2, capacity: Math.floor(length / boardingSpacing),
       line: [], approaching: [], scanUntil: null, nextJoin: 0, nextCall: 0};
   }
 
@@ -626,7 +647,8 @@ function createPassengerFlow(airport) {
   function boardingEntry(queue, ahead = queue.approaching.length) {
     const joinOffset = (queue.line.length + ahead) * boardingSpacing;
     // Use the nearest opening that can fit the line once everyone has moved forward.
-    const entrance = [1, queue.snakeEnd, queue.points.length - 1].find(index => joinOffset <= queue.offsets[index]);
+    const entrances = queue.turn ? [queue.snakeEnd, queue.points.length - 1] : [1, queue.snakeEnd, queue.points.length - 1];
+    const entrance = entrances.find(index => joinOffset <= queue.offsets[index]);
     return {position: queue.points[entrance], offset: queue.offsets[entrance]};
   }
 
@@ -681,6 +703,11 @@ function createPassengerFlow(airport) {
   }
 
   function gateQueueExit(queue, offset, walkwayZ) {
+    if (queue.turn) {
+      const start = queue.offsets.findIndex(distance => distance >= offset);
+      const end = Math.max(start, queue.snakeEnd);
+      return [...queue.points.slice(start, end + 1), point(queue.points[end][0], walkwayZ)];
+    }
     if (offset <= queue.offsets[3]) {
       const entry = {position: queue.points[1], offset: queue.offsets[1]};
       const shortExit = boardingApproach(queue, entry, walkwayZ).reverse();
@@ -713,7 +740,7 @@ function createPassengerFlow(airport) {
     const entry = boardingEntry(queue);
     const {position, offset} = entry;
     const {spot, position: [x, , z]} = person;
-    const beyondSeatRows = !spot.seated && z > queue.spots.seats.at(-1).position[2];
+    const beyondSeatRows = !spot.seated && z > (queue.spots.seats.at(-1)?.position[2] ?? 12.8);
     const aisleX = beyondSeatRows ? x : spot.aisleX;
     const row = seatAisle(spot);
     const points = beyondSeatRows ? [] : [point(x, row), point(aisleX, row)];
@@ -748,7 +775,7 @@ function createPassengerFlow(airport) {
       if (now >= queue.scanUntil) {
         const {person} = queue.line.shift();
         person.zone = "boarding";
-        walk(person, bridgePath(gates[flight.gate].x), "boarded");
+        walk(person, boardingExit(gates[flight.gate]), "boarded");
         queue.scanUntil = null;
         changed = true;
       }
@@ -798,10 +825,11 @@ function createPassengerFlow(airport) {
 
       // Preserve the approach to the corridor when redirecting someone already on their way.
       const waypoints = person.route
-        ? person.route.points.slice(person.route.index, -1)
-        : [point(person.position[0], corridorZ)];
+        ? person.route.points.slice(person.route.index)
+        : queueEntry(longest.bank, source).reverse();
+      if (person.route && longest.bank.turn) waypoints.push(...queueEntry(longest.bank, source).reverse().slice(1));
       person.zone = "landside";
-      walk(person, [...waypoints, point(destination.x, corridorZ)], zone);
+      walk(person, [...waypoints, ...queueEntry(shortest.bank, destination)], zone);
     }
     return newBank;
   }
@@ -866,7 +894,7 @@ function createPassengerFlow(airport) {
     person.zone = "checkIn";
     scheduleRestroomVisit(person, now, 18, 105);
     queue.line.people.push(person);
-    walk(person, [point(entranceX, corridorZ), point(queue.line.x, corridorZ)]);
+    walk(person, [point(entranceX, corridorZ), ...queueEntry(queue.bank, queue.line)]);
     flow.nextEntry = now + .17;
     return true;
   }
@@ -950,7 +978,11 @@ function createPassengerFlow(airport) {
   }
 
   function claimAisle(spot) {
-    return spot ? [point(spot.position[0], spot.aisleZ), point(airsideExit.x, spot.aisleZ)] : [];
+    if (!spot) return [];
+    const {position, aisleX = position[0], aisleZ} = spot;
+    const access = [point(aisleX, aisleZ), point(airsideExit.x, aisleZ)];
+    if (aisleX !== position[0]) access.unshift(point(aisleX, position[2]));
+    return access;
   }
 
   function exitClaim(person) {
@@ -973,13 +1005,12 @@ function createPassengerFlow(airport) {
         if (!spot) return;
         if (waiting) waiting.owner = null;
         person.seated = false;
-        walk(person, [...claimAisle(waiting), point(airsideExit.x, spot.aisleZ),
-          point(spot.position[0], spot.aisleZ), spot.position]);
+        walk(person, [...claimAisle(waiting), ...claimAisle(spot).reverse(), spot.position]);
       } else if (!waiting) {
         const spot = (person.index % 2 === 0 && reserve(person, flow.claimSeats, 7)) ||
           reserve(person, flow.claimStanding, 37) || reserve(person, flow.claimSeats, 7);
         if (!spot) return;
-        walk(person, [point(airsideExit.x, spot.aisleZ), point(spot.position[0], spot.aisleZ), spot.position]);
+        walk(person, [...claimAisle(spot).reverse(), spot.position]);
       }
       return;
     }
@@ -1137,8 +1168,10 @@ function createPassengerFlow(airport) {
           const lane = (bank.cursor + i) % bank.lines.length;
           const line = bank.lines[lane];
           const person = line.people[0];
-          if (!person || person.route || person.position[2] !== bank.front) continue;
-          approach(person, bank);
+          if (!person || person.route) continue;
+          const [x, , z] = queueSpot(bank, line, 0);
+          if (person.position[0] !== x || person.position[2] !== z) continue;
+          approach(person, bank, line.x);
           line.people.shift();
           bank.cursor = (lane + 1) % bank.lines.length;
           bank.service = {person, finishesAt: null};
@@ -1151,36 +1184,41 @@ function createPassengerFlow(airport) {
       }
     }
 
-    useCounter(flow.security, screeningTime, (person, bank) => {
-      const [x] = person.position;
-      const path = screeningApproach(bank.x, bank.front, securityLayout, x).map(([px, z]) => point(px, z));
-      person.securityBag = {from: airport.carryOnPosition(person), beltX: bank.x + securityLayout.belt.offsetX,
+    useCounter(flow.security, screeningTime, (person, bank, x) => {
+      const path = screeningApproach(bank.x, bank.front, securityLayout, x).map(([px, z]) => bankPoint(bank, px, z));
+      const {z, baseZ, turn} = bank;
+      person.securityBag = {from: airport.carryOnPosition(person), lane: {x: bank.x, z, baseZ, turn}, beltX: bank.x + securityLayout.belt.offsetX,
         startAt: now, placedAt: now + .42, scannedAt: serviceFinishAt(now + travelTime(person.position, path), person, screeningTime),
         pickupAt: Infinity};
       walk(person, path);
     }, (person, bank) => {
       const bag = person.securityBag;
-      const path = screeningExit(bank.x, securityLayout).map(([x, z]) => point(x, z));
+      const path = screeningExit(bank.x, securityLayout).map(([x, z]) => bankPoint(bank, x, z));
       bag.pickupAt = now + travelTime(person.position, path);
+      if (bank.turn === 2) path.push(point(bank.exitX, path.at(-1)[2]));
       path.push(point(path.at(-1)[0], securityLayout.screenedWall - .26));
       walk(person, path, "concourse");
       return true;
     });
     const {deskZ: defaultDeskZ, width: deskWidth} = terminalPaths.checkIn;
-    useCounter(flow.checkIn, checkInTime, (person, bank) => {
-      const [x] = person.position;
+    useCounter(flow.checkIn, checkInTime, (person, bank, x) => {
       const deskFrontZ = (bank.deskZ ?? defaultDeskZ) + .57;
       const deskX = bank.desks[x < bank.x ? 0 : bank.desks.length - 1];
-      walk(person, [point(x, deskFrontZ), point(deskX, deskFrontZ)]);
+      walk(person, [bankPoint(bank, x, deskFrontZ), bankPoint(bank, deskX, deskFrontZ)]);
     }, (person, bank) => {
       const deskZ = bank.deskZ ?? defaultDeskZ;
       const exit = deskExit(bank.x, deskZ, deskWidth, corridorZ).map(([x, z]) => point(x, z));
+      if (bank.turn) {
+        const side = bank.turn === 3 || bank.turn === 2 ? 1 : -1;
+        exit[0] = bankPoint(bank, bank.x + side * (deskWidth / 2 + .35), deskZ + .57);
+        exit[1] = point(exit[0][0], corridorZ);
+      }
       const queue = findSecurityLine(flow.security, person.position, exit, now);
       if (!queue) return false;
-      onCheckedIn?.(person, deskZ);
+      onCheckedIn?.(person, deskZ, bank.turn ? bank.x : person.position[0]);
       person.zone = "landside";
       queue.line.people.push(person);
-      walk(person, [...exit, queue.entry], "security");
+      walk(person, [...exit, ...queue.entry], "security");
       return true;
     });
 

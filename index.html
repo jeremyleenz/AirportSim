@@ -7,12 +7,12 @@
   <title>Airport Ops — Airport Simulator</title>
   <link rel="stylesheet" href="styles.css?v=60">
   <script defer src="renderer.js?v=4"></script>
-  <script defer src="layout.js?v=29"></script>
-  <script defer src="airport.js?v=49"></script>
-  <script defer src="passengers.js?v=59"></script>
-  <script defer src="baggage.js?v=25"></script>
-  <script defer src="terminal-planner.js?v=17"></script>
-  <script defer src="game.js?v=118"></script>
+  <script defer src="layout.js?v=30"></script>
+  <script defer src="airport.js?v=50"></script>
+  <script defer src="passengers.js?v=60"></script>
+  <script defer src="baggage.js?v=26"></script>
+  <script defer src="terminal-planner.js?v=18"></script>
+  <script defer src="game.js?v=119"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -240,7 +240,7 @@
         <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
         <div class="planner-selection-actions">
           <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
-          <button type="button" id="planner-rotate" title="Rotate (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+          <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
           <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
         </div>
         <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
@@ -249,7 +249,7 @@
         <div class="planner-message">
           <p id="planner-feedback" role="status"></p>
           <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
-          <button type="button" id="planner-turn" title="Rotate (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+          <button type="button" id="planner-turn" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
           <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
         </div>
         <section id="planner-tray" aria-label="Build catalogue" hidden>

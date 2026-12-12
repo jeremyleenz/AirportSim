@@ -73,9 +73,9 @@ function createBaggage(airport, carouselCreditGrace) {
     return [pose.x + x * c + z * s, y, pose.z - x * s + z * c];
   }
 
-  function checkedIn(animation, flight, person, now, deskZ) {
+  function checkedIn(animation, flight, person, now, deskZ, deskX = person.position[0]) {
     if (person.index * 37 % 100 >= 58) return;
-    animation.items.push({flight, person, path: timedPath(airport.luggageFromDesk(person.position[0], deskZ), now, beltSpeed), loading: false});
+    animation.items.push({flight, person, path: timedPath(airport.luggageFromDesk(deskX, deskZ), now, beltSpeed), loading: false});
   }
 
   function arrived(animation, flight) {

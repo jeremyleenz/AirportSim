@@ -467,16 +467,16 @@
       ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
       ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, 16.55, "sharedSeats")] : []),
       ...(restroomLabel ? [createLabel("TOILETS", ...restroomLabel)] : []),
-      createLabel("SECURITY", bankCenter("security"), 2.75, security.exitZ, "security"),
-      createLabel("CHECK-IN", bankCenter("checkIn"), 4.6, checkIn.deskZ, "checkIn"),
+      createLabel("SECURITY", bankCenter("security", "exitX"), 2.75, security.exitZ, "security"),
+      createLabel("CHECK-IN", bankCenter("checkIn"), 4.6, bankCenter("checkIn", "deskZ"), "checkIn"),
       createLabel("DEPARTURES", 1.7, 1.65, 15.55, "concourse"),
       createLabel("RWY 09 / 27", -22, .05, airport.runwayZ - 9.4)
     ];
   }
   let mapSigns = buildMapSigns();
-  function bankCenter(type) {
+  function bankCenter(type, coordinate = "x") {
     const {banks} = airport.terminalPaths[type];
-    return banks.reduce((sum, {x}) => sum + x, 0) / banks.length;
+    return banks.reduce((sum, bank) => sum + bank[coordinate], 0) / banks.length;
   }
   const holdingPin = $("#map-holding");
   const holdingPinRoute = holdingPin.querySelector(".holding-route");
@@ -1711,9 +1711,9 @@
         const overnight = isOvernightArrival(flight);
         flight.stage = overnight ? "overnight" : "parked";
         announce(flight.id + (overnight ? " parked overnight at " : " finished deplaning at ") + gates[flight.gate].name + ".");
-      }, (person, deskZ) => {
+      }, (person, deskZ, deskX) => {
         const flight = state.flights.find(item => item.id === person.flightId);
-        baggage.checkedIn(state.luggage, flight, person, state.now, deskZ);
+        baggage.checkedIn(state.luggage, flight, person, state.now, deskZ, deskX);
       });
     occupancyDirty ||= changed;
     baggage.advance(state.luggage, state.now, simDelta);
@@ -2369,8 +2369,9 @@
     }
     for (const type of Object.keys(counterMarkers)) {
       for (const bank of flow[type]) {
-        moving.push({mesh: counterMarkers[type][bank.status], x: bank.x,
-          z: bank.front - airport.terminalPaths[type].front, castShadow: bank.status === "closed"});
+        const [x, z] = airportLayouts.stationPoint(bank, bank.x, bank.front - airport.terminalPaths[type].front);
+        moving.push({mesh: counterMarkers[type][bank.status], x, z, angle: (bank.turn ?? 0) * Math.PI / 2,
+          castShadow: bank.status === "closed"});
       }
     }
     const gate = gates[selectedGate()];

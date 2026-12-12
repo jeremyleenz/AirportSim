@@ -44,7 +44,7 @@ Prioritise the terminal builder before expanding outdoor construction. Players s
 
 ### Available in the layout planner
 
-Between shifts, players select equipment directly on the 3D map. The inspector offers moving, rotation, and removal where the installed equipment supports it. The landing footprint snaps to the invisible grid. The checked-bag belt reconnects to the desks and runs under the floor when a layout puts security lanes in its path.
+Between shifts, players select equipment directly on the 3D map. The inspector offers moving, rotation, and removal where the installed equipment supports it. The landing footprint snaps to the invisible grid. A quarter-turn rotates each check-in desk, security lane or boarding desk together with its queue. The checked-bag belt reconnects under the floor, screening exits align with wall openings and gate queues lead back to their jet bridges. Cafés, carousels, claim seating, restroom stalls and drawn partitions also turn in 90° steps.
 
 The Build catalogue shows 3D previews and prices for capacity upgrades, amenities, plants, and trees. Gates offer standard, compact, and open waiting layouts. Players can reposition the runway, main taxiway and both runway links, along with the ATC tower, access road, car park, trees, lights, and planters. Additional terminals and runways are later expansions.
 
