@@ -840,6 +840,50 @@ test("catalogue furniture persists, rotates and supplies usable seats, stalls an
   assert.match(placementProblem(conflict.layout), /space between/);
 });
 
+test("larger shops and restaurants save their footprints and serve reachable screened passengers", () => {
+  const expansion = {"wall-west": {x: -72, z: 18}};
+  const placements = {...expansion,
+    "retail-kiosk": {x: -64.2, z: 22.4, walkIn: true},
+    "unit-books-1": {x: -52.2, z: 12.5, walkIn: true},
+    "unit-gifts-1": {x: -43.8, z: 12.5, walkIn: true},
+    "unit-restaurant-1": {x: -63.6, z: 14, turn: 1}
+  };
+  const restored = readPlacements({}, placements);
+  assert.ok(restored, placementProblem(withUpgrades({}, {placements})));
+  assert.deepEqual(JSON.parse(JSON.stringify(restored)), placements);
+  const built = plan({}, restored);
+  assert.equal(placementProblem(built.layout), "");
+  assert.equal(constructionCost(plan({}, expansion), built), 18000 + 19500 + 21000 + 38000);
+  const venues = [...built.layout.shops, ...built.layout.restaurants];
+  const airport = createAirport(built.layout);
+  const models = airport.terminalScene();
+  for (const unit of venues) {
+    const item = planningItems(built.layout).find(({id}) => unit.id === id);
+    assert.ok(item.width * item.depth > 3.6 * 2.85);
+    assert.equal(item.width, unit.turn % 2 ? unit.depth : unit.width);
+    assert.ok(models.some(({stationId, mesh}) => stationId === unit.id && mesh.data.length > 1000));
+    const spots = airport.terminalPaths.cafeSeats.filter(spot => spot.venueId === unit.id);
+    assert.equal(spots.length, unit.type === "restaurant" ? 8 : 2);
+    assert.ok(spots.every(spot => spot.airside && spot.airsideGates.includes(0) && spot.access.length));
+  }
+
+  const passengers = createPassengerFlow(airport);
+  const flow = passengers.create();
+  flow.cafe = flow.cafe.filter(spot => spot.venueId === "unit-restaurant-1");
+  const person = passengers.manifest(1, 0, 0)[0];
+  person.zone = "concourse";
+  person.position = [-59.6, airport.floor, 14];
+  const flight = {manifest: [person], gate: 0, stage: "parked", boardingAt: 240};
+  for (let tick = 1; tick <= 210; tick++) passengers.advance([flight], flow, tick / 10, .1, () => {});
+  assert.equal(person.spot?.venueId, "unit-restaurant-1");
+  assert.equal(person.zone, "cafe");
+  assert.ok(person.seated);
+  flight.stage = "boarding";
+  for (let tick = 211; tick <= 2400; tick++) passengers.advance([flight], flow, tick / 10, .1, () => {});
+  assert.equal(person.zone, "boarded");
+  assert.ok(flow.cafe.every(spot => !spot.owner));
+});
+
 test("the same layout preserves indoor and outdoor placements alongside older grounds edits", () => {
   const previous = {
     runway: {x: 0, z: -48}, taxiway: {x: 0, z: -24.2}, "taxi-link-west": {x: -42, z: -36.1},

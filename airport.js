@@ -27,6 +27,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const customFloor = Object.keys(layout.placements).some(id => /^wall-(screen|security|claim|lobby)/.test(id));
   const {road, parking} = layout.assets;
   const {rotateOffset, localPoint, stationPoint, gateDoor, gateDesk, gateBack, assetBounds, airfieldPoint, sideRoadDriveway} = airportLayouts;
+  const {restaurantTables, restaurantCounter, shopFixtures, venueEntry} = airportLayouts;
   const runwayDirections = airfieldTurn === 1 ? ["36", "18"] : airfieldTurn === 3 ? ["18", "36"] : ["09", "27"];
   const runwayName = airfieldTurn % 2 ? "18 / 36" : "09 / 27";
   function airfieldPose(x, z, angle) {
@@ -108,7 +109,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }));
   const walkingMap = airportLayouts.walkingMap(layout);
   const claimObstacles = airportLayouts.planningItems(layout).filter(item =>
-    ["carousel", "claimSeats", "stall", "shop", "seating", "plant", "cafe", "fixture"].includes(item.type));
+    ["carousel", "claimSeats", "stall", "shop", "restaurant", "seating", "plant", "cafe", "fixture"].includes(item.type));
   const standing = Array.from({length: claimStandingRows.length * 9}, (_, index) => {
     const row = Math.floor(index / 9);
     const x = claimLeft + seatOffset + 2 + index % 9 * .77 + (row % 2) * .23;
@@ -139,9 +140,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
   const toiletBowlOffset = .76;
   const toiletSeatHeight = .30;
-  const {sharedBenches, cafe, cafeTables, restrooms, seatingNook, shops} = layout;
+  const {sharedBenches, cafe, cafeTables, restrooms, seatingNook, shops, restaurants} = layout;
   const cafeSign = localPoint(cafe, 0, -3.85);
   const cafeLabel = cafe.removed ? null : [cafeSign.x, 1.84, cafeSign.z];
+  const restaurantLabels = restaurants.map(restaurant => {
+    const {x, z} = localPoint(restaurant, 0, -restaurant.depth / 2 + .18);
+    return {id: restaurant.id, x, z};
+  });
   const restroomStalls = layout.restroomStalls.map(({id, x, frontZ, roomSize, aisleX, approachZ, doorZ, turn, outside, aisleTurnX}) => {
     const inside = (dz, height = floor) => {
       const p = localPoint({x, z: frontZ, turn}, 0, dz - roomSize);
@@ -182,7 +187,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const sharedSeats = sharedBenches.flatMap(({x, z, turn = 0, aisleX = x - 1.95}) => benchSeats(x, z, 0, aisleX, turn));
   const chairs = layout.fixtures.filter(item => item.variant === "chair");
   const looseTables = cafeTables.filter(table => !table.parent);
-  const screened = chairs.length || looseTables.length ? airportLayouts.walkingMap(layout, {screeningClosed: true}) : null;
+  const screened = chairs.length || looseTables.length || shops.some(shop => shop.walkIn) || restaurants.length
+    ? airportLayouts.walkingMap(layout, {screeningClosed: true}) : null;
   const gateDoors = gates.map(gate => gatePoint(gate, gateDoor, gateBack + .4));
   const walksFromGate = screened ? gateDoors.map(door => screened.routesFrom(door)) : [];
 
@@ -241,6 +247,20 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
   }
 
+  function venueSpots(unit, positions) {
+    const entry = venueEntry(unit);
+    const entrance = [entry.x, floor, entry.z];
+    const airsideGates = screened.open(entrance)
+      ? walksFromGate.flatMap((route, gate) => route(entrance).length ? [gate] : []) : [];
+    return positions.map(({x, z, angle, seated, visitDuration}) => {
+      const at = localPoint(unit, x, z);
+      const position = [at.x, floor, at.z];
+      const access = screened.open(position) && screened.open(entrance) ? screened.route(position, entrance) : [];
+      return {position, angle: angle + (unit.turn ?? 0) * Math.PI / 2, seated, visitDuration, freestanding: true,
+        venueId: unit.id, airsideGates, access, airside: airsideGates.length > 0 && access.length > 0};
+    });
+  }
+
   const cafeSeats = cafeTables.filter(table => table.parent).flatMap(table => [-1, 1].map(side => {
     const {turn = 0} = table;
     const seat = tableSeat(table, side);
@@ -252,14 +272,19 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       return {...seat, access: [[aisle.x, floor, seat.position[2]], [aisle.x, floor, endZ], [aisle.x, floor, 17.7]]};
     }
     return {...seat, aisleZ: aisle.z, doorX: aisle.x};
-  })).concat(extraCafeSeats, shops.flatMap(({x, z, turn = 0}) => [-1.15, 1.15].map(offset => {
-    const [dx, dz] = rotateOffset(offset, 1.5, turn);
-    const [ax, az] = rotateOffset(offset, 2.05, turn);
-    // Approach from the counter side before turning into the main concourse aisle.
-    const aisleX = turn === 2 ? x - 2.25 : x + ax;
-    return {position: [x + dx, floor, z + dz], angle: Math.PI + turn * Math.PI / 2, seated: false,
-      access: [[x + ax, floor, z + az], [aisleX, floor, z + az], [aisleX, floor, 17.55]]};
-  })));
+  })).concat(extraCafeSeats, shops.flatMap(shop => {
+    if (shop.walkIn) return venueSpots(shop, [{x: .68, z: -.8, angle: Math.PI, seated: false},
+      {x: 1.08, z: .64, angle: Math.PI / 2, seated: false}]);
+    const {id, x, z, turn = 0} = shop;
+    return [-1.15, 1.15].map(offset => {
+      const [dx, dz] = rotateOffset(offset, 1.5, turn);
+      const [ax, az] = rotateOffset(offset, 2.05, turn);
+      const aisleX = turn === 2 ? x - 2.25 : x + ax;
+      return {position: [x + dx, floor, z + dz], angle: Math.PI + turn * Math.PI / 2, seated: false, venueId: id,
+        access: [[x + ax, floor, z + az], [aisleX, floor, z + az], [aisleX, floor, 17.55]]};
+    });
+  }), restaurants.flatMap(restaurant => venueSpots(restaurant, restaurantTables.flatMap(({x, z}) => [-1, 1].map(side =>
+    ({x: x + side * .9, z, angle: -side * Math.PI / 2, seated: true, visitDuration: 38}))))));
 
   const concourseLeft = terminalLeft + 2.4;
   const concourseRight = terminalRight - 1.3;
@@ -754,6 +779,145 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
   }
 
+  const shopPalettes = {
+    shop: {sign: "#286867", wood: "#486e68", base: "#d1e1d6", seam: "#a5bdb2", light: "#eff0d6"},
+    gifts: {sign: "#b35e57", wood: "#995952", base: "#e5c8b1", seam: "#d1b299", light: "#f7e4c8"},
+    books: {sign: "#605075", wood: "#735844", base: "#cbae8c", seam: "#a88b70", light: "#eee1c8"}
+  };
+
+  function merchandise(mesh, x, y, z, variant, index, angle = 0) {
+    const colors = ["#d5a44f", "#ca755c", "#51807b", "#a38ab0", "#ebe4bd"];
+    const color = colors[index % colors.length];
+    if (variant === "books") {
+      const height = .22 + .06 * (index % 3);
+      mesh.box(x, y, z, .14 + .024 * (index % 2), height, .23, color, angle);
+      mesh.box(x, y + height - .045, z, .145, .028, .235, "#f2e7cd", angle);
+    } else if (variant === "gifts") {
+      const height = .16 + .045 * (index % 3);
+      mesh.box(x, y, z, .23, height, .22, color, angle);
+      mesh.box(x, y + height, z, .245, .036, .235, color, angle);
+      mesh.box(x, y + height + .035, z, .05, .02, .235, "#f5e7cc", angle);
+      mesh.box(x, y + height + .036, z, .245, .02, .05, "#f5e7cc", angle);
+    } else if (index % 3 === 0) {
+      mesh.ring(x, y, z, .082, .077, .24, color, 8);
+      mesh.ring(x, y + .24, z, .047, .047, .048, "#e8e3d4", 8);
+    } else {
+      mesh.box(x, y, z, .19, .19 + index % 2 * .095, .19, color, angle);
+      mesh.box(x, y + .11, z, .195, .03, .195, "#efe3c3", angle);
+    }
+  }
+
+  function shopShelf(mesh, shelf, variant, palette, sideways = false) {
+    const {x, z} = shelf;
+    const length = sideways ? shelf.depth : shelf.width;
+    const depth = sideways ? shelf.width : shelf.depth;
+    const pose = {x, z, turn: sideways ? 1 : 0};
+    const angle = pose.turn * Math.PI / 2;
+    const box = (dx, y, dz, width, height, depth, color) => {
+      const at = localPoint(pose, dx, dz);
+      mesh.box(at.x, floor + y, at.z, width, height, depth, color, angle);
+    };
+    box(0, 0, -.06, length, .22, depth - .07, palette.wood);
+    box(0, .16, -depth / 2 + .08, length, 1.42, .13, palette.wood);
+    for (const dx of [-(length - .15) / 2, (length - .15) / 2]) {
+      box(dx, .16, 0, .11, 1.42, depth, palette.wood);
+    }
+    for (let row = 0; row < 3; row++) {
+      const y = .26 + .43 * row;
+      box(0, y, 0, length, .062, depth, palette.light);
+      const count = Math.floor((length - .33) / (variant === "books" ? .21 : .3));
+      for (let i = 0; i < count; i++) {
+        const at = localPoint(pose, (i - (count - 1) / 2) * (variant === "books" ? .21 : .3), .04 + (i % 3) * .025);
+        merchandise(mesh, at.x, floor + y + .062, at.z, variant, i + row * 7, angle);
+      }
+    }
+  }
+
+  function shopSign(mesh, z, variant, color) {
+    const top = floor + 1.92;
+    mesh.box(0, top, z, 1.35, .49, .14, color);
+    const front = z + .085;
+    if (variant === "books") {
+      for (let i = 0; i < 3; i++) mesh.box(-.23 + i * .23, top + .08, front, .16, .26 + (i % 2) * .06, .05,
+        ["#eee7c6", "#d4ac6f", "#c28671"][i]);
+    } else if (variant === "gifts") {
+      mesh.box(0, top + .08, front, .39, .25, .05, "#f1e1b7");
+      mesh.box(0, top + .08, front + .03, .055, .27, .02, "#a45650");
+      mesh.box(0, top + .29, front + .03, .4, .05, .02, "#a45650");
+      for (const x of [-.105, .105]) mesh.box(x, top + .33, front, .13, .07, .05, "#f1e1b7");
+    } else {
+      mesh.box(0, top + .08, front, .34, .22, .06, "#e1ead1");
+      for (const x of [-.09, .09]) mesh.box(x, top + .27, front, .04, .13, .04, "#e1ead1");
+      mesh.box(0, top + .39, front, .21, .035, .04, "#e1ead1");
+    }
+  }
+
+  function drawShop(mesh, shop) {
+    const {variant, width, depth, walkIn} = shop;
+    const palette = shopPalettes[variant];
+    mesh.rect(0, floor + .043, 0, width, depth, palette.base);
+    for (let z = -depth / 2 + .5; z < depth / 2 - .15; z += .5) {
+      mesh.rect(0, floor + .045, z, width - .07, .023, palette.seam);
+    }
+    const {shelves, display, counter} = walkIn ? shopFixtures(shop) : {
+      shelves: [{x: 0, z: -.61, width: 3.25, depth: .72}],
+      counter: {x: .98, z: .48, width: 1.27, depth: .58}
+    };
+    for (const [index, shelf] of shelves.entries()) shopShelf(mesh, shelf, variant, palette, index === 1);
+    const signZ = shelves[0].z;
+    for (const x of [-width / 2 + .25, width / 2 - .25]) mesh.box(x, floor, signZ - .12, .13, 2.21, .14, palette.wood);
+    mesh.box(0, floor + 1.62, signZ, width - .3, .13, .53, palette.sign);
+    mesh.box(0, floor + 1.61, signZ + .24, width - .42, .045, .065, "#f5e6b3");
+    shopSign(mesh, signZ, variant, palette.sign);
+    if (display) {
+      mesh.box(display.x, floor, display.z, display.width, .61, display.depth, palette.wood);
+      mesh.box(display.x, floor + .61, display.z, display.width, .072, display.depth, palette.light);
+      for (let i = 0; i < 4; i++) merchandise(mesh, display.x + (i - 1.5) * .29, floor + .682, display.z, variant, i);
+    }
+    const {x, z, width: w, depth: d} = counter;
+    mesh.box(x, floor, z, w - .08, .85, d - .06, palette.sign);
+    mesh.box(x, floor + .82, z, w, .12, d, palette.light);
+    mesh.box(x + .09, floor + .94, z - d / 4, .36, .22, .085, "#364541");
+    mesh.box(x + .09, floor + .94, z - d / 4 + .11, .38, .057, .31, "#515a50");
+    merchandise(mesh, x - w * .28, floor + .94, z + d * .23, variant, 3);
+  }
+
+  function drawRestaurant(mesh, {width, depth}) {
+    mesh.rect(0, floor + .043, 0, width, depth, "#d0a577");
+    for (let z = -depth / 2 + .34; z < depth / 2; z += .34) {
+      mesh.rect(0, floor + .045, z, width - .07, .023, "#b58c68");
+    }
+    const {x, z, width: w, depth: d} = restaurantCounter;
+    mesh.box(x, floor, z, w - .12, .86, d - .12, "#38645c");
+    mesh.box(x, floor + .85, z, w, .12, d, "#eddfc7");
+    for (let i = 0; i < 12; i++) mesh.box(-3.93 + i * .71, floor + .15, z + d / 2 - .05, .52, .64, .036, "#527970");
+    for (let i = 0; i < 5; i++) {
+      mesh.box(-3.1 + i * .65, floor + .97, z, .5, .06, .42, "#7b8580");
+      mesh.ring(-3.1 + i * .65, floor + 1.04, z, .19, .17, .135, ["#bf8050", "#8c9b64", "#e9c78a"][i % 3], 10);
+    }
+    mesh.box(2.87, floor + .97, z - .12, .98, .59, .58, "#848f89");
+    mesh.box(2.87, floor + 1.06, z + .18, .8, .35, .04, "#4d605a");
+    for (const dx of [-3.7, 3.7]) mesh.box(dx, floor, -depth / 2 + .14, .13, 2.14, .14, "#655846");
+    mesh.box(0, floor + 1.81, -depth / 2 + .14, 5.25, .33, .16, "#324d46");
+    for (const dx of [-1.65, 0, 1.65]) {
+      mesh.box(dx, floor + 1.86, -depth / 2 + .24, 1.38, .23, .048, "#f0dfb8");
+      for (let line = 0; line < 3; line++) mesh.box(dx, floor + 1.9 + line * .056, -depth / 2 + .27,
+        .68 + line * .1, .018, .015, "#67766a");
+    }
+    for (const {x, z} of restaurantTables) {
+      mesh.box(x, floor, z, .18, .66, .3, "#665548");
+      mesh.box(x, floor + .65, z, 1.12, .112, .84, "#f4e7ce");
+      for (const side of [-1, 1]) {
+        mesh.box(x + side * .9, floor, z, .46, .36, .52, "#816247");
+        mesh.box(x + side * .9, floor + .34, z, .47, .10, .54, "#749383");
+        mesh.box(x + side * 1.19, floor + .27, z, .14, .52, .59, "#4b6d5f");
+        mesh.ring(x + side * .3, floor + .762, z, .145, .145, .018, "#f9f3de", 12);
+        mesh.ring(x + side * .32, floor + .762, z - .25, .04, .053, .102, "#87aaa6", 8);
+      }
+      mesh.box(x, floor + .762, z, .13, .13, .13, "#ccaa74");
+    }
+  }
+
   function terminal() {
     const mesh = new Mesh();
     const objects = [{mesh}];
@@ -842,27 +1006,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       }
     }
     for (const {id, variant, x, z, turn = 0} of layout.fixtures) furnish(orientedEquipment(id, x, z, turn), variant);
-    for (const {id, x: atX, z: atZ, turn = 0, variant} of shops) {
-      const kiosk = orientedEquipment(id, atX, atZ, turn);
-      const x = 0, z = 0;
-      kiosk.rect(x, floor + .025, z, 3.6, 2.85, "#afbdb1");
-      kiosk.box(x, floor, z - .38, 3.3, 1.8, 1.4, "#7f9d97");
-      const trim = variant === "books" ? "#614e70" : variant === "gifts" ? "#b5554b" : teal;
-      kiosk.box(x, floor + 1.76, z - .32, 3.48, .17, 1.65, trim);
-      if (variant === "books") {
-        for (let row = 0; row < 2; row++) {
-          for (let i = 0; i < 12; i++) kiosk.box(-1.3 + i*.23, floor+.97+row*.37, .36, .18, .3, .18,
-            [paint, white, "#a14939", teal][(i+row)%4]);
-          kiosk.box(0, floor+1.28+row*.37, .37, 3, .05, .28, trim);
-        }
-      } else if (variant === "gifts") {
-        kiosk.box(0, floor+1.93, -.32, 3.45, .035, .3, paint);
-        kiosk.box(0, floor+1.93, -.32, .35, .04, 1.63, paint);
-        for (const dx of [-.32,.32]) kiosk.box(dx, floor+1.98, -.32, .57, .27, .55, paint);
-      }
-      kiosk.box(x, floor + .81, z + .46, 3.15, .14, .61, "#e7d7b7");
-      for (const dx of [-1.1, -.55, .65, 1.13]) kiosk.box(x + dx, floor + .95, z + .41, .25, .27, .26, "#d6a46c");
-    }
+    for (const shop of shops) drawShop(orientedEquipment(shop.id, shop.x, shop.z, shop.turn ?? 0), shop);
+    for (const restaurant of restaurants) drawRestaurant(orientedEquipment(restaurant.id, restaurant.x, restaurant.z, restaurant.turn ?? 0), restaurant);
     for (const {x, z, endX, endZ, material} of layout.floors) {
       const {color, seam} = airportLayouts.finishes[material];
       const cx = (x + endX) / 2, cz = (z + endZ) / 2;
@@ -1322,7 +1467,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   const terminalPaths = {
-    queueRows, queueSpacing, bridgePath, boardingPath, boardingExit: bridgePath, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats, cafeDoorX, cafeLabel, airsideExit,
+    queueRows, queueSpacing, bridgePath, boardingPath, boardingExit: bridgePath, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats,
+    cafeDoorX, cafeLabel, restaurantLabels, airsideExit, screenedWalkingMap: screened,
     restroomStalls,
     restroomLabel: restroomStalls[0] ? [restroomStalls[0].position[0], floor + 2.6, restroomStalls[0].position[2]] : null,
     drawnWalls: layout.drawnWalls, walkingMap,

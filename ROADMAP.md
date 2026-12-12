@@ -76,7 +76,7 @@ Measure passenger satisfaction across the whole shift using queue waits, departu
 
 Passengers already use the café, shared seating, and toilets. Future upgrades give players more control over amenity capacity and placement and make the effects visible during a shift.
 
-Use the placeable **retail kiosk** and existing passenger wait time to test spending and concession revenue before developing a full restaurant.
+Use the placeable shops and eight-seat restaurant to test passenger spending and concession revenue.
 
 - **Restaurants** once the spending model supports a fuller food and drink service.
 - **Additional shared seating** once passenger satisfaction has a clear effect on gameplay. Let players place seats in accessible waiting areas and see where passengers use them.

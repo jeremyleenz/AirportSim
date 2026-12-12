@@ -465,6 +465,9 @@
       createLabel("ARRIVALS EXIT", airsideExit.x, 1.2, airsideExit.z + 3.45),
       createLabel("BAGGAGE CLAIM", ...airport.baggageClaim.label, "baggageClaim"),
       ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
+      ...airport.terminalPaths.restaurantLabels.map(({id, x, z}) => ({
+        ...createLabel("RESTAURANT", x, 2.3, z, "cafe"), venueId: id
+      })),
       ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, sharedSeats[0].position[2], "sharedSeats")] : []),
       ...(restroomLabel ? [createLabel("TOILETS", ...restroomLabel)] : []),
       createLabel("SECURITY", bankCenter("security"), 2.75, bankCenter("security", "z"), "security"),
@@ -1408,7 +1411,7 @@
       holdingPin.setAttribute("aria-label", waiting.length + " awaiting taxi-in. " + route +
         (schedule ? ". Takeoff at " + schedule.time + delay : ". Parks overnight."));
     }
-    for (const {element, count, section} of mapSigns) {
+    for (const {element, count, section, venueId} of mapSigns) {
       if (section === "baggageClaim") {
         const queued = claimBoard.waiting.length;
         element.toggleAttribute("data-action-needed", creditsAccruing);
@@ -1419,6 +1422,8 @@
       } else if (section === "entrance") {
         count.hidden = flow.entrance.length === 0;
         count.textContent = flow.entrance.length;
+      } else if (section === "cafe") {
+        count.textContent = occupancy.cafe.filter(({person}) => person.spot?.venueId === venueId).length;
       } else if (count) {
         count.textContent = occupancy[section].length;
       }

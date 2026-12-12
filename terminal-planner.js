@@ -34,6 +34,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const orientationHints = {
     gate: "Move to any exterior wall · Rotate to change sides", wall: "Drag the arrow or choose Resize",
     partition: "Drag either end to resize · Drag the middle to shift",
+    restaurant: "Seats 8 · Serves screened passengers",
     taxiway: "Rotate to turn the runway, taxiway and links together",
     taxiLink: "Rotate to turn the runway, taxiway and links together",
     runway: "Rotate to turn the runway, taxiway and links together"
@@ -251,6 +252,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const id = key.startsWith("unit-") ? nextNumber(key + "-")
       : Object.hasOwn(repeatableAdditions, key) ? nextNumber(key + "-new-") : key;
     const locations = {...old, [id]: {x: 0, z: key === "tree" ? 49 : 14}};
+    if ((layoutAdditions[key] ?? equipment[type])?.type === "shop") locations[id].walkIn = true;
     if (id === "cafe") locations.cafe = {...old.cafe, removed: false};
     if (id === "extra-restrooms") {
       for (const child of [id + "-stall-1", id + "-stall-2"]) delete locations[child];
@@ -764,6 +766,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const {x, z, turn = 0, seating, start, end} = copy;
       const position = start ? {...start, endX: end.x, endZ: end.z}
         : {...build.plan.placements[build.id], x, z, turn, seating};
+      if (copy.type === "shop" && !copy.walkIn) delete position.walkIn;
       build.plan = plan(build.plan.upgrades, {...draft.placements, [build.id]: position});
     }
     const items = planningItems(build.plan.layout);

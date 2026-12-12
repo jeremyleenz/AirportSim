@@ -126,6 +126,15 @@ const airportLayouts = (() => {
     standard: {width: 19.5, tables: 5, counterWidth: 8},
     compact: {width: 9.2, tables: 3, counterWidth: 5}
   };
+  const shopFootprints = {
+    shop: {width: 5.4, depth: 3.9},
+    gifts: {width: 6.4, depth: 4.6},
+    books: {width: 7.2, depth: 5.2}
+  };
+  const compactShop = {width: 3.6, depth: 2.85};
+  const restaurantTables = [-.7, 1.6].flatMap(z => [-2.85, 2.85].map(x => ({x, z})));
+  const restaurantCounter = {x: 0, z: -2.62, width: 8.7, depth: 1.42};
+  const furnitureTypes = new Set(["fixture", "seating", "cafe", "shop", "restaurant", "stall", "carousel", "claimSeats", "plant"]);
   const cafeOrigin = {x: -25, z: 22.9};
   const planted = /^(plant|tree|light)-new-[1-9]\d{0,3}$/;
   const doorId = /^door-[1-9]\d*$/;
@@ -546,6 +555,21 @@ const airportLayouts = (() => {
     return cafe;
   }
 
+  function shopFixtures({width, depth, variant}) {
+    return {
+      shelves: [
+        {x: 0, z: -depth / 2 + .52, width: width - .6, depth: .8},
+        {x: -width / 2 + .48, z: .25, width: .7, depth: depth - 1.8}
+      ],
+      display: variant === "shop" ? null : {x: -.55, z: -.36, width: 1.34, depth: .74},
+      counter: {x: width / 2 - .83, z: depth / 2 - 1.12, width: 1.1, depth: 1.62}
+    };
+  }
+
+  function venueEntry(unit) {
+    return localPoint(unit, 0, unit.depth / 2 - .34);
+  }
+
   function landscape(layout, fixed) {
     const {terminal, airfield, baggageClaim, placements, baseline} = layout;
     const {front, back, right} = terminal;
@@ -681,6 +705,7 @@ const airportLayouts = (() => {
     wideStall: {type: "stall", label: "Wide toilet stall", price: 16000, roomSize: 3.2},
     gifts: {type: "shop", label: "Gift shop", price: 21000},
     books: {type: "shop", label: "Bookshop", price: 19500},
+    restaurant: {label: "Restaurant", price: 38000, width: 10.2, depth: 7.2},
     chair: {type: "fixture", label: "Single seat", price: 1250, width: .9, depth: .95, approach: .72},
     basin: {type: "fixture", label: "Washbasin", price: 1800, width: 1.2, depth: .8, approach: .78},
     dryer: {type: "fixture", label: "Hand dryer", price: 950, width: .7, depth: .5, approach: .62},
@@ -910,7 +935,9 @@ const airportLayouts = (() => {
         x: (restrooms.lobbyRight ?? east) - 3.8, z: restrooms.dividerZ - .72, turn: 2})] : [])].filter(available),
       cafe,
       cafeTables: [...cafe.tables, ...units.filter(item => item.type === "cafe")],
-      shops: extra("shop"),
+      shops: extra("shop").map(shop => ({...shop, variant: shop.variant ?? "shop",
+        ...(shop.walkIn ? shopFootprints[shop.variant ?? "shop"] : compactShop)})),
+      restaurants: extra("restaurant"),
       fixtures: extra("fixture"),
       restrooms,
       restroomUnits,
@@ -1198,7 +1225,8 @@ const airportLayouts = (() => {
       })),
       ...layout.fixtures.map(({id, label, variant, approach, x, z, width, depth, turn = 0}) =>
         ({...rotated(item(id, "fixture", label, x, z, width, depth), turn, 4), variant, approach})),
-      ...layout.shops.map(({id, x, z, label, turn = 0}) => rotated(item(id, "shop", label, x, z, 3.6, 2.85), turn, 4)),
+      ...[...layout.shops, ...layout.restaurants].map(({id, type, x, z, label, width, depth, turn = 0, walkIn}) =>
+        ({...rotated(item(id, type, label, x, z, width, depth), turn, 4), walkIn})),
       ...layout.restroomUnits.map(({id, x, frontZ, direction = 1, roomSize, roomCount, turn = direction === 1 ? 0 : 2, label = "Restroom block"}) =>
         ({...rotated(item(id, "toilets", label, x, frontZ, roomSize * roomCount + .25, roomSize + .45, -(roomSize - .3) / 2), turn, 4), hidden: true})),
       ...layout.restroomStalls.map(({id, blockId, label, x, frontZ, turn, roomSize}) =>
@@ -1553,7 +1581,20 @@ const airportLayouts = (() => {
       if (fixture.variant === "chair") block(fixture, 0, -.3, .85, .14);
       else block(fixture, 0, 0, fixture.width, fixture.depth);
     }
-    for (const shop of layout.shops) if (["books", "gifts"].includes(shop.variant)) block(shop, 0, -.38, 3.3, 1.55);
+    for (const shop of layout.shops) {
+      if (shop.walkIn) {
+        const {shelves, display, counter} = shopFixtures(shop);
+        for (const {x, z, width, depth} of [...shelves, counter, ...(display ? [display] : [])]) block(shop, x, z, width, depth);
+      } else if (shop.variant !== "shop") block(shop, 0, -.38, 3.3, 1.55);
+    }
+    for (const restaurant of layout.restaurants) {
+      const {x, z, width, depth} = restaurantCounter;
+      block(restaurant, x, z, width, depth);
+      for (const table of restaurantTables) {
+        block(restaurant, table.x, table.z, 1.12, .84);
+        for (const side of [-1, 1]) block(restaurant, table.x + side * 1.19, table.z, .14, .59);
+      }
+    }
     for (const belt of layout.baggageClaim.carousels) block({...belt, x: belt.x + 3.275}, 0, 0, 8.05, 1.9);
     if (!layout.cafe.removed) {
       block(layout.cafe, 0, -3.85, layout.cafe.width, .5);
@@ -1736,7 +1777,11 @@ const airportLayouts = (() => {
         access = local(0, 1.2);
         access[0] += 3.275;
       }
-      if (type === "shop") access = local(0, /^unit-(books|gifts)-/.test(id) ? 1.5 : 0);
+      if (item.walkIn || type === "restaurant") {
+        const venue = [...layout.shops, ...layout.restaurants].find(venue => venue.id === id);
+        const entry = venueEntry(venue);
+        access = point(entry.x, entry.z);
+      } else if (type === "shop") access = local(0, /^unit-(books|gifts)-/.test(id) ? 1.5 : 0);
       if (type === "fixture" && item.approach) access = local(0, item.approach);
       if (["seating", "claimSeats", "cafe", "cafeUnit"].includes(type)) access = point(x, z);
       if (access) targets.push({label, access});
@@ -1898,7 +1943,7 @@ const airportLayouts = (() => {
     if (!legacyCafe && !cafe.removed) {
       const counter = {...localPoint(cafe, cafe.counterX, -2.83), ...sizeAfterRotation({width: cafe.counterWidth, depth: .98}, cafe.turn)};
       const divider = {...localPoint(cafe, 0, -3.85), ...sizeAfterRotation({width: cafe.width, depth: .28}, cafe.turn)};
-      const conflict = items.find(item => ["partition", "plant", "fixture", "cafe", "shop", "seating", "claimSeats", "carousel", "stall", "checkIn", "security", "gate"].includes(item.type)
+      const conflict = items.find(item => (furnitureTypes.has(item.type) || ["partition", "checkIn", "security", "gate"].includes(item.type))
         && (placements.cafe || placed(item)) && (overlaps(item, counter, .1) || overlaps(item, divider, .1)));
       if (conflict?.type === "gate") return conflict.label + " overlaps the café. Move it or choose a smaller lounge.";
       if (conflict) return "Leave the café counter and divider clear of " + conflict.label.toLowerCase() + ".";
@@ -1912,7 +1957,11 @@ const airportLayouts = (() => {
         !["wall", "toilets", "cafeUnit"].includes(item.type) && overlaps(chute, item, .04));
       if (conflict) return "Keep the carousel delivery chute clear of " + conflict.label.toLowerCase() + ".";
     }
-    const furniture = items.filter(({type}) => ["fixture", "seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(type));
+    const furniture = items.filter(({type}) => furnitureTypes.has(type));
+    const cafeUnit = items.find(item => item.type === "cafeUnit");
+    if (cafeUnit && furniture.some(item => (item.walkIn || item.type === "restaurant") && overlaps(item, cafeUnit, .1))) {
+      return "Leave space between the café and neighbouring shops or restaurants.";
+    }
     for (const [index, item] of furniture.entries()) {
       for (const other of furniture.slice(index + 1)) {
         const adjacentStalls = item.blockId && item.blockId === other.blockId;
@@ -2024,6 +2073,7 @@ const airportLayouts = (() => {
       if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
       if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
       placements[id] = {x: position.x, z: position.z};
+      if (position.walkIn === true && (id === "retail-kiosk" || catalogueUnit(id)?.type === "shop")) placements[id].walkIn = true;
       if (id === "taxiway" && position.longitudinal === true) placements[id].longitudinal = true;
       if (id === "A03" && position.standalone === true) placements[id].standalone = true;
       if (position.removed === true && !["runway", "taxiway", "taxi-link-west", "taxi-link-east", "road", "tower", "parking"].includes(id) &&
@@ -2198,8 +2248,7 @@ const airportLayouts = (() => {
     const existing = planningItems(layout);
     const peers = existing.filter(item => item.type === type);
     const stations = existing.filter(item => item.type === "security" || item.type === "checkIn");
-    const furniture = existing.filter(item =>
-      ["fixture", "seating", "cafe", "shop", "stall", "carousel", "claimSeats", "plant"].includes(item.type));
+    const furniture = existing.filter(item => furnitureTypes.has(item.type));
     const partitions = type === "carousel" ? existing.filter(item => item.type === "partition") : [];
     const candidates = [];
     for (const peer of peers) {
@@ -2351,5 +2400,6 @@ const airportLayouts = (() => {
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
     perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, planningItems, placementArea, movePlacement, constructionCost,
     equipment, layoutAdditions, repeatableAdditions, capacityIds, capacityBuild, capacitySite, capacityGateExpansion, gateSpanLimits, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset, assetBounds,
-    deskExit, screeningApproach, screeningExit, airfieldPoint, rotateAirfield, airportBounds, sideRoadDriveway};
+    deskExit, screeningApproach, screeningExit, airfieldPoint, rotateAirfield, airportBounds, sideRoadDriveway,
+    restaurantTables, restaurantCounter, shopFixtures, venueEntry};
 })();

@@ -376,17 +376,24 @@ function createPassengerFlow(airport) {
     if (person.zone === "cafe" || person.index * 11 % 19 >= 8 || now < (person.cafeAt ?? 0)) return false;
     person.cafeAt = now + 12 + person.index % 19;
     if (now >= deadline) return false;
-    const spot = availableSpot(person, flow.cafe.filter(seat => seat.airside !== false), 3);
+    const spot = availableSpot(person, flow.cafe.filter(seat =>
+      seat.airside !== false && (!seat.airsideGates || flight.gate === null || seat.airsideGates.includes(flight.gate))), 3);
     if (!spot) return false;
     const access = seatExit(person);
     const [x] = access.at(-1) ?? person.position;
-    const path = [...access, ...(spot.freestanding ? [] : [point(x, cafeCorridorZ)]),
-      ...cafeExit(spot).reverse(), spot.position];
+    const exit = cafeExit(spot);
+    let approach = spot.freestanding ? [] : [point(x, cafeCorridorZ)];
+    if (spot.airsideGates) {
+      approach = terminalPaths.screenedWalkingMap.route(access.at(-1) ?? person.position, exit.pop());
+      if (!approach.length) return false;
+    }
+    const path = [...access, ...approach, ...exit.reverse(), spot.position];
     const reachedAt = now + travelTime(person.position, path);
-    if (reachedAt + 3 >= deadline - cafeReturnTime(flight, spot)) return false;
+    const minimumVisit = spot.visitDuration ? 10 : 3;
+    if (reachedAt + minimumVisit >= deadline - cafeReturnTime(flight, spot)) return false;
     leaveSpot(person);
     occupySpot(person, spot);
-    person.cafeUntil = reachedAt + 22 + person.index % 13;
+    person.cafeUntil = reachedAt + (spot.visitDuration ?? 22) + person.index % 13;
     person.cafeAt = person.cafeUntil + 150 + person.index * 17 % 100;
     person.zone = "concourse";
     delete person.strolling;
