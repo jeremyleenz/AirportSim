@@ -811,6 +811,56 @@ test("shifting a room wall stretches connected segments and leaves unrelated wal
   assert.equal(placementProblem(shifted.layout), "");
 });
 
+test("sliding the starter screening wall moves its lanes and keeps their openings", () => {
+  const base = plan({}, {}).layout;
+  const wall = planningItems(base).find(item => item.id === "wall-screening");
+  const z = wall.z - .5;
+  const shift = airportLayouts.resizePartition(base, wall, "center", z);
+  const layout = plan({}, readPlacements({}, shift.placements)).layout;
+  assert.equal(placementProblem(layout), "");
+  const sections = layout.solidWalls.filter(wall => wall.id === "wall-screening");
+  for (const bank of layout.security.banks) {
+    const original = base.security.banks.find(lane => lane.id === bank.id);
+    assert.equal(bank.x, original.x);
+    assert.equal(bank.z, z);
+    const portal = bank.x + layout.security.portalOffsetX;
+    assert.ok(!sections.some(section => section.x <= portal && portal <= section.endX));
+  }
+  assert.equal(layout.checkIn.banks[0].z, base.checkIn.banks[0].z);
+
+  const redraw = movePlacement(base, wall, {x: -13, z: 20, endX: -4.75, endZ: 20});
+  assert.equal(redraw["security-1"].z, 20);
+  assert.equal(redraw["security-2"], undefined);
+});
+
+test("moving a drawn checkpoint carries the lane through its span", () => {
+  const placements = {...clearInterior(),
+    "partition-1": {x: -32, z: 17, endX: -32, endZ: 23},
+    "unit-security-1": {x: -32, z: 20.5, turn: 1},
+    "unit-security-2": {x: -32, z: 26.5, turn: 1},
+  };
+  const base = plan({}, placements).layout;
+  const findWall = layout => planningItems(layout).find(item => item.id === "partition-1");
+  const wall = findWall(base);
+  const shortened = airportLayouts.resizePartition(base, wall, "start", 18);
+  assert.equal(shortened.placements["unit-security-1"], placements["unit-security-1"]);
+
+  const shifted = airportLayouts.resizePartition(base, wall, "center", -31.5);
+  assert.equal(shifted.placements["unit-security-1"].x, -31.5);
+  assert.equal(shifted.placements["unit-security-1"].z, 20.5);
+  assert.equal(shifted.placements["unit-security-2"], placements["unit-security-2"]);
+
+  const rotated = move({}, shifted.placements, wall.id, {turn: 1});
+  const {x, z, turn} = rotated["unit-security-1"];
+  assert.equal(x, -31);
+  assert.equal(z, 20);
+  assert.equal(turn, 2);
+  assert.equal(rotated["unit-security-2"], placements["unit-security-2"]);
+
+  const withoutEquipment = movePlacement(base, wall, {x: -31.5, z: wall.z, turn: 0}, {attachmentIds: new Set()});
+  assert.equal(withoutEquipment["unit-security-1"], placements["unit-security-1"]);
+});
+
 test("shortening the starter screening wall creates a bypass that can be closed by resizing again", () => {
   const initial = plan({}, {});
   const findWall = layout => planningItems(layout).find(item => item.id === "wall-screening");

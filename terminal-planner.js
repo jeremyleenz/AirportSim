@@ -143,7 +143,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function draw() {
     // Build at most one new scene per frame, even with high-frequency pointer events.
-    if ((wallTool?.resize || wallTool?.kind === "door" || wallPreview?.wing && !wallPreview.issue) && wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
+    if ((wallTool?.resize || wallTool?.replacement || wallTool?.kind === "door" || wallPreview?.wing && !wallPreview.issue) &&
+        wallPreview?.candidate && !wallPreview.candidate.layout.wingProblem) {
       wallPreview.objects ??= createAirport(wallPreview.candidate.layout).terminalScene({editing: true});
     }
     const objects = [...(wallPreview?.objects ?? sceneObjects)];
@@ -230,9 +231,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       (id.startsWith("claim-seats-") || /^A0/.test(id)) && model.stationId?.startsWith("plant-" + id.toLowerCase() + "-");
   }
 
-  function modelsFrom(plan, id) {
+  function modelsFrom(plan, id, attached) {
     return createAirport(plan.layout).terminalScene({editing: true}).filter(model => model.stationEquipment &&
-      (belongsTo(model, id, plan.layout) || (id === "extra-restrooms" && model.stationId?.startsWith(id + "-stall-"))));
+      (belongsTo(model, id, plan.layout) || attached?.has(model.stationId) ||
+        (id === "extra-restrooms" && model.stationId?.startsWith(id + "-stall-"))));
   }
 
   function prospectiveBuild(key) {
@@ -445,7 +447,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       drawnDraft = draft;
     }
     selected = pending?.item ?? grab?.item ?? placedItems.find(item => item.id === selectedId);
-    sceneObjects = grab && !pending ? airportObjects.filter(object => !belongsTo(object, selectedId, draft.layout)) : airportObjects;
+    sceneObjects = grab && !pending ? airportObjects.filter(object =>
+      !belongsTo(object, selectedId, draft.layout) && !grab.attached?.has(object.stationId)) : airportObjects;
     canvas.toggleAttribute("data-placing", Boolean(grab || wallTool));
     canvas.removeAttribute("data-station-hover");
     const busy = Boolean(grab || wallTool || demolish);
@@ -589,7 +592,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   function candidateAt(position) {
     const base = pending?.plan ?? grab?.plan ?? draft;
     if (selected.type === "partition") position = {turn: 0, ...position};
-    return plan(base.upgrades, movePlacement(base.layout, selected, position));
+    return plan(base.upgrades, movePlacement(base.layout, selected, position, {attachmentIds: grab?.attached}));
   }
 
   function placementHint() {
@@ -724,8 +727,15 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const height = item.ground ? 0 : floor;
     abandonTool();
     selectedId = id;
-    const models = airportObjects.filter(object => object.stationEquipment && belongsTo(object, id, draft.layout));
-    grab = {original: item, copyable: copyKey(item), height, anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
+    const {layout} = draft;
+    const attached = item.type === "partition" ? new Set([
+      ...airportLayouts.attachedScreeningLanes(layout, item).map(lane => lane.id),
+      ...layout.doors.filter(door => door.wallId === id).map(door => door.id),
+    ]) : undefined;
+    const models = airportObjects.filter(object => object.stationEquipment &&
+      (belongsTo(object, id, layout) || attached?.has(object.stationId)));
+    grab = {original: item, copyable: copyKey(item), height, attached,
+      anchor: point ? projectPoint(point, height) : {x: item.x + item.offsetX, z: item.z + item.offsetZ}, models, outlines: {}};
     paint();
     if (point && item.type !== "gate") updatePointer(point);
     else previewAtOrigin();
@@ -764,7 +774,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const items = planningItems(build.plan.layout);
     const item = items.find(item => item.id === build.id);
     pending = {...build, item, continuing};
-    grab = {original: item, copyable: !!copy, height: item.ground ? 0 : floor, models: modelsFrom(build.plan, build.id), outlines: {}};
+    grab = {original: item, copyable: !!copy, height: item.ground ? 0 : floor, attached: new Set(),
+      models: modelsFrom(build.plan, build.id), outlines: {}};
     paint();
     if (copy && item.type === "gate") previewGate(item);
     canvas.focus({preventScroll: true});
@@ -1263,10 +1274,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const position = {x: x + offsetX - nextX, z: z + offsetZ - nextZ, turn};
     const source = pending ?? grab;
     const base = source.plan ?? draft;
-    source.plan = plan(base.upgrades, movePlacement(base.layout, selected, position));
+    source.plan = plan(base.upgrades, movePlacement(base.layout, selected, position, {attachmentIds: grab.attached}));
     source.item = planningItems(source.plan.layout).find(item => item.id === id);
     // The centre stays fixed through a turn, so keep the original grab offset.
-    grab.models = modelsFrom(source.plan, id);
+    grab.models = modelsFrom(source.plan, id, grab.attached);
     grab.outlines = {};
     dropPreview = null;
     paint();

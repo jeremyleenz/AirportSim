@@ -968,6 +968,27 @@ const airportLayouts = (() => {
     return {placements};
   }
 
+  function screeningOpenings({x, z, endZ}, lane, security) {
+    const horizontal = z === endZ;
+    const across = horizontal ? lane.z - z : lane.x - x;
+    if (horizontal !== !(lane.turn % 2) || Math.abs(across) >= .32) return [];
+    const along = horizontal ? lane.x : lane.z;
+    const sign = lane.turn === 0 || lane.turn === 3 ? 1 : -1;
+    const portal = along + sign * security.portalOffsetX, belt = along + sign * security.belt.offsetX;
+    return [[portal - security.portalWidth / 2, portal + security.portalWidth / 2], [belt - .56, belt + .56]];
+  }
+
+  function wallCrossesLane(wall, lane, security) {
+    const [start, end] = wall.z === wall.endZ ? [wall.x, wall.endX] : [wall.z, wall.endZ];
+    const low = Math.min(start, end), high = Math.max(start, end);
+    return screeningOpenings(wall, lane, security).some(([from, to]) => from < high && to > low);
+  }
+
+  function attachedScreeningLanes(layout, {start, end}) {
+    const wall = {...start, endX: end.x, endZ: end.z};
+    return layout.security.banks.filter(lane => wallCrossesLane(wall, lane, layout.security));
+  }
+
   // Use the same openings for rendering, placement checks and walking routes.
   function wallSections(wall, security, doors) {
     const {id, x, z, endX, endZ, custom} = wall;
@@ -977,13 +998,9 @@ const airportLayouts = (() => {
       return [along - .8, along + .8];
     });
     for (const lane of security.banks) {
-      const along = horizontal ? lane.x : lane.z;
-      const across = horizontal ? lane.z - z : lane.x - x;
-      if (horizontal === !(lane.turn % 2) && Math.abs(across) < .32) {
-        const sign = lane.turn === 0 || lane.turn === 3 ? 1 : -1;
-        const portal = along + sign * security.portalOffsetX, belt = along + sign * security.belt.offsetX;
-        gaps.push([portal - security.portalWidth / 2, portal + security.portalWidth / 2], [belt - .56, belt + .56]);
-      } else if (!custom && (id === "wall-screened" || id === "wall-screening")) {
+      const openings = screeningOpenings(wall, lane, security);
+      if (openings.length) gaps.push(...openings);
+      else if (!custom && (id === "wall-screened" || id === "wall-screening")) {
         gaps.push([lane.exitX - .64, lane.exitX + .64]);
       }
     }
@@ -1251,7 +1268,27 @@ const airportLayouts = (() => {
     return {placements, coordinate};
   }
 
-  function movePlacement(layout, item, position) {
+  function moveScreeningLanes(layout, item, position, turn, placements, attachmentIds) {
+    const {start, end} = item;
+    const [spanX, spanZ] = rotateOffset(end.x - start.x, end.z - start.z, turn);
+    const {x, z, endX, endZ} = position;
+    const rigid = Math.abs(Math.abs(endX - x) - Math.abs(spanX)) < 1e-8 &&
+      Math.abs(Math.abs(endZ - z) - Math.abs(spanZ)) < 1e-8;
+    const horizontal = start.z === end.z;
+    if (!rigid && (turn || horizontal !== (z === endZ))) return;
+    // A parallel redraw can shift the wall and trim an end in the same edit.
+    const centerX = rigid || !horizontal ? (x + endX) / 2 : item.x;
+    const centerZ = rigid || horizontal ? (z + endZ) / 2 : item.z;
+    if (!turn && Math.abs(centerX - item.x) < 1e-8 && Math.abs(centerZ - item.z) < 1e-8) return;
+    const lanes = attachmentIds ? layout.security.banks.filter(lane => attachmentIds.has(lane.id)) : attachedScreeningLanes(layout, item);
+    for (const lane of lanes) {
+      const [dx, dz] = rotateOffset(lane.x - item.x, lane.z - item.z, turn);
+      const moved = {x: centerX + dx, z: centerZ + dz, turn: (lane.turn + turn) % 4};
+      if (rigid || wallCrossesLane(position, moved, layout.security)) placements[lane.id] = {...placements[lane.id], ...moved};
+    }
+  }
+
+  function movePlacement(layout, item, position, {attachmentIds} = {}) {
     if (item.parts?.length > 1) {
       let placements = layout.placements;
       for (const edge of item.parts) {
@@ -1298,6 +1335,7 @@ const airportLayouts = (() => {
       return placements;
     }
     const legacyShift = item.id === "wall-screening" && !item.custom && position.endX === undefined && position.turn === undefined;
+    const turn = position.endX === undefined ? position.turn ?? 0 : 0;
     if (!legacyShift && item.type === "partition" && position.endX === undefined) {
       const [dx, dz] = rotateOffset(item.end.x - item.x, item.end.z - item.z, position.turn);
       const {x, z} = position;
@@ -1307,6 +1345,8 @@ const airportLayouts = (() => {
     const result = {...layout.placements, [item.id]: {...layout.placements[item.id], ...position}};
     if (item.type === "partition" && position.removed) {
       for (const door of layout.doors) if (door.wallId === item.id) delete result[door.id];
+    } else if (item.type === "partition" && !legacyShift) {
+      moveScreeningLanes(layout, item, position, turn, result, attachmentIds);
     }
     // Preset assets derive their positions from the shell. Translate explicit placements
     // by the same amount, preserving the player's offsets and the applied layout.
@@ -2002,7 +2042,7 @@ const airportLayouts = (() => {
 
   return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
-    perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
+    perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge, itemsInArea, drawRoom, nearestDoor, finishes, walkingMap, placementProblem, readPlacements, placementsForUpgrade, planningItems, placementArea, movePlacement, constructionCost,
     findAvailablePlacement, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges, cafeLayouts, cafePoint: localPoint, localPoint, stationPoint, rotateOffset,
     deskExit, screeningApproach, screeningExit};
 })();
