@@ -696,3 +696,5 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
   .planner-header button { min-width: 36px; padding: 0 4px; }
   #planner-areas button { padding: 0 4px; font-size: .75rem; }
 }
+
+#planner-add-wing { color: var(--mint); }

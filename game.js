@@ -2615,6 +2615,10 @@
       pointers.set(event.pointerId, point);
       tapOrigin = !panOnly && pointers.size === 1 ? {...point,
         flightId: !touch && plannerPanel.hidden ? aircraftAt(point, false) : null} : null;
+      if (!plannerPanel.hidden) {
+        if (tapOrigin) tapOrigin.wing = terminalPlanner.beginWingDrag(point);
+        else terminalPlanner.cancelWingDrag();
+      }
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", event => {
@@ -2639,9 +2643,14 @@
         pan(dx / 2, dy / 2);
       } else {
         if (tapOrigin && Math.hypot(dx, dy) < dragThreshold(tapOrigin)) return;
-        // A drag always pans, even over equipment or during placement.
-        tapOrigin = null;
-        pan(dx, dy, next);
+        // Only a drag starting on the selected wall in Add wing mode draws floor.
+        if (tapOrigin?.wing) {
+          tapOrigin.drewWing = true;
+          terminalPlanner.dragWing(next);
+        } else {
+          tapOrigin = null;
+          pan(dx, dy, next);
+        }
       }
       Object.assign(point, next);
     });
@@ -2651,7 +2660,12 @@
       tapOrigin = null;
       if (!origin) return;
       const point = mapPoint(event);
-      if (Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold(origin)) return;
+      const moved = Math.hypot(point.x - origin.x, point.y - origin.y) >= dragThreshold(origin);
+      if (origin.wing && (origin.drewWing || moved)) {
+        terminalPlanner.endWingDrag(point);
+        return;
+      }
+      if (moved) return;
       if (!plannerPanel.hidden) {
         terminalPlanner.tap(point, origin.touch);
         return;
@@ -2660,7 +2674,10 @@
       if (state.flights.some(flight => flight.id === flightId)) selectFromMap(flightId);
     });
     function cancelPointer(event) {
-      if (pointers.delete(event.pointerId)) tapOrigin = null;
+      if (pointers.delete(event.pointerId)) {
+        if (tapOrigin?.wing) terminalPlanner.cancelWingDrag();
+        tapOrigin = null;
+      }
     }
     canvas.addEventListener("pointercancel", cancelPointer);
     canvas.addEventListener("lostpointercapture", cancelPointer);

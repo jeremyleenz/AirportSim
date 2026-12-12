@@ -823,3 +823,83 @@ test("shortening the starter screening wall creates a bypass that can be closed 
   assert.equal(placementProblem(repaired.layout), "");
   assert.equal(constructionCost(initial, repaired), 0);
 });
+
+test("connected wings leave a walkable opening without making the outdoor notch walkable", () => {
+  const applied = plan({}, {});
+  const first = {"wing-1": {parent: "wall-east", from: 8.5, to: 27.5, depth: 23}};
+  const placements = {...first, "wing-2": {parent: "wing-1-back", from: 27, to: 48, depth: 12}};
+  const expanded = plan({}, placements);
+  const {layout} = expanded;
+  assert.equal(placementProblem(layout), "");
+  assert.equal(layout.airfield.runwayZ, applied.layout.airfield.runwayZ);
+  assert.equal(layout.assets.road.z, applied.layout.assets.road.z);
+  assert.equal(constructionCost(applied, expanded), (19 * 23 + 21 * 12) * 220);
+  const east = layout.exterior.find(edge => edge.id === "wall-east");
+  assert.equal(east.spans.some(([a, b]) => a < 15 && b > 15), false);
+  const walk = airportLayouts.walkingMap(layout);
+  const a = walk.point(12, 11), b = walk.point(39, -1);
+  assert.equal(walk.open(walk.point(23, 1)), false);
+  assert.equal(airportLayouts.segmentOnFloor(layout.footprint, a, b), false);
+  const route = [a, ...walk.route(a, b)];
+  assert.ok(route.length > 2);
+  assert.deepEqual(route.at(-1), b);
+  assert.ok(route.slice(1).every((next, i) => airportLayouts.segmentOnFloor(layout.footprint, route[i], next)));
+  assert.ok(readPlacements({}, placements)["wing-2"]);
+  const wall = planningItems(layout).find(item => item.id === "wing-1-east");
+  const resized = plan({}, movePlacement(layout, wall, {x: wall.x + 1, z: wall.z}));
+  assert.equal(resized.placements["wing-1"].depth, 24);
+  assert.equal(constructionCost(expanded, resized), 19 * 220);
+  const outdoors = plan({}, {...placements, "unit-chair-1": {x: 22, z: 1}});
+  assert.match(placementProblem(outdoors.layout, {draft: true}), /inside the terminal/);
+});
+
+test("wing gates connect to the apron and shift the airfield only when they need room", () => {
+  const placements = {"wing-1": {parent: "wall-east", from: 8.5, to: 27.5, depth: 23},
+    "wing-2": {parent: "wing-1-back", from: 27, to: 48, depth: 12}};
+  const empty = plan({}, placements);
+  const edge = empty.layout.exterior.find(wall => wall.id === "wing-2-back");
+  placements.A02 = {...airportLayouts.gateAtEdge(edge, 37.5), seating: "compact"};
+  const layout = plan({}, readPlacements({}, placements)).layout;
+  assert.equal(placementProblem(layout), "");
+  assert.ok(layout.airfield.runwayZ < empty.layout.airfield.runwayZ);
+  assert.equal(layout.assets.road.z, empty.layout.assets.road.z);
+  assert.ok(Math.abs((layout.airfield.taxiwayZ - layout.airfield.runwayZ) - 22.8) < 1e-8);
+  const airport = createAirport(layout);
+  assert.equal(airport.gates.find(gate => gate.id === "A02").edgeId, edge.id);
+  assert.ok(airport.terminalScene().some(object => object.stationId === edge.id));
+  const apronGate = airport.gates.find(gate => gate.id === "A02");
+  const bridgeEntrance = airport.terminalPaths.bridgePath(apronGate)[0];
+  assert.ok(Math.abs(bridgeEntrance[2] - edge.fixed) < 1e-8);
+  const passengers = createPassengerFlow(airport), flow = passengers.create();
+  const baggage = createBaggage(airport, 5), animation = baggage.create();
+  const flight = {manifest: [], stage: "deplaning", gate: 1, passengers: 0, incomingPassengers: 6, carousel: null};
+  const bags = baggage.arrived(animation, flight);
+  passengers.startDeplaning(flight, 0, bags);
+  for (let tick = 1; tick <= 1500; tick++) {
+    baggage.advance(animation, tick / 10, .1);
+    passengers.advance([flight], flow, tick / 10, .1, () => {}, () => { flight.stage = "parked"; });
+  }
+  assert.ok([...bags.values()].every(bag => bag.claimed));
+  assert.equal(flow.arrivals.length, 0);
+});
+
+test("a wing keeps the entrance clear and closes off a security bypass before apply", () => {
+  const initial = plan({}, {});
+  const frontWing = {parent: "wall-front", from: -36, to: -20, depth: 13};
+  const front = plan({}, {"wing-1": frontWing});
+  assert.equal(placementProblem(front.layout), "");
+  assert.ok(front.layout.assets.road.z > initial.layout.assets.road.z);
+  assert.ok(front.layout.assets.parking.z > initial.layout.assets.parking.z);
+  assert.equal(front.layout.airfield.runwayZ, initial.layout.airfield.runwayZ);
+  const entrance = plan({}, {"wing-1": {...frontWing, from: -12, to: 2}});
+  assert.match(placementProblem(entrance.layout, {draft: true}), /Leave the main entrance/);
+
+  const screening = {...clearInterior(), "unit-checkIn-1": {x: 2.5, z: 23.2},
+    "unit-carousel-1": {x: 15, z: 24}, "unit-security-1": {x: -3, z: 19.5},
+    "partition-1": {x: initial.layout.terminal.left, z: 19.5, endX: initial.layout.baggageClaim.outerX, endZ: 19.5}};
+  assert.equal(placementProblem(plan({}, screening).layout), "");
+  const bypass = {...screening, "wing-1": {parent: "wall-west", from: 16, to: 24, depth: 10}};
+  assert.match(placementProblem(plan({}, bypass).layout), /without screening/);
+  bypass["partition-1"] = {...bypass["partition-1"], x: initial.layout.terminal.left - 10};
+  assert.equal(placementProblem(plan({}, bypass).layout), "");
+});

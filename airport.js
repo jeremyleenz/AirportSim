@@ -542,9 +542,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   function gateConnections(editing = false) {
     const mesh = new Mesh();
     const objects = [{mesh, castShadow: false}];
-    for (const {x, turn, taxiPath} of gates) {
+    for (const {x, z, turn, taxiPath} of gates) {
       if (!turn) {
-        mesh.path(curve([[x - 9, taxiwayZ], [x, taxiwayZ], [x, -16 + backShift]]), .16, .03, paint);
+        const apronEnd = z - 11.25;
+        if (layout.wings.length) {
+          mesh.rect(x, .019, (taxiwayZ + z + 11.75) / 2, 22, z + 11.75 - taxiwayZ, apron);
+        }
+        mesh.path(curve([[x - 9, taxiwayZ], [x, taxiwayZ], [x, apronEnd]]), .16, .03, paint);
         continue;
       }
       const lane = taxiPath.at(-1)[0];
@@ -553,27 +557,29 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       mesh.path(route, .15, .032, paint);
     }
 
-    function exterior(id, turn, fixed, start, end, height, gaps = []) {
+    for (const edge of layout.exterior) {
+      const {id, turn, fixed, spans} = edge;
       const alongX = !(turn % 2);
       const shell = new Mesh();
       objects.push({mesh: shell, stationId: id, stationEquipment: true});
-      for (const gate of gates.filter(g => g.turn === turn)) {
+      const gaps = id === "wall-front" ? [[-9, 9], [exitLeft, exitRight]] : [];
+      for (const gate of gates.filter(gate => airportLayouts.gateWall(layout, gate)?.id === id)) {
         const [x, , z] = bridgePath(gate)[0];
         const at = alongX ? x : z;
         gaps.push([at - .72, at + .72]);
         shell.box(x, floor + 1.05, z, alongX ? 1.54 : .24, .19, alongX ? .24 : 1.54, pale);
       }
-      for (const [edge, next] of [...gaps, [end, end]].sort((a, b) => a[0] - b[0])) {
-        const stop = Math.min(edge, end);
-        const middle = (start + stop) / 2;
-        if (stop > start) wall(shell, alongX ? middle : fixed, alongX ? fixed : middle, stop - start, alongX, height);
-        start = Math.max(start, next);
+      const height = turn === 2 || (turn === 1 && editing) ? .72 : turn === 0 ? 2.6 : 2.52;
+      for (const [first, end] of spans) {
+        let start = first;
+        for (const [gap, next] of [...gaps, [end, end]].sort((a, b) => a[0] - b[0])) {
+          const stop = Math.min(gap, end);
+          const middle = (start + stop) / 2;
+          if (stop > start) wall(shell, alongX ? middle : fixed, alongX ? fixed : middle, stop - start, alongX, height);
+          start = Math.max(start, next);
+        }
       }
     }
-    exterior("wall-back", 0, terminalBackZ, buildingLeft, buildingRight, 2.6);
-    exterior("wall-west", 1, buildingLeft, terminalBackZ, terminalFrontZ, editing ? .72 : 2.52);
-    exterior("wall-front", 2, terminalFrontZ, buildingLeft, buildingRight, .72, [[-9, 9], [exitLeft, exitRight]]);
-    exterior("wall-east", 3, buildingRight, terminalBackZ, terminalFrontZ, 2.52);
 
     return objects;
   }
@@ -662,6 +668,18 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     }
     for (let x = buildingLeft + .15; x < buildingRight; x += 1.9) mesh.rect(x, floor + .013, centerZ, .032, depth, "#c5cec6");
     for (let z = terminalBackZ + .12; z < terminalFrontZ; z += 1.42) mesh.rect(buildingCenter, floor + .013, z, buildingWidth, .034, "#c8cfc5");
+
+    for (const {rect: {left, right, back, front}} of layout.wings) {
+      const x = (left + right) / 2, z = (back + front) / 2;
+      mesh.box(x, .031, z, right - left, .75, front - back, "#bdc9c1");
+      mesh.rect(x, floor + .012, z, right - left, front - back, "#e4e9dd");
+      for (let seam = left + 1.9; seam < right; seam += 1.9) {
+        mesh.rect(seam, floor + .013, z, .032, front - back, "#c5cec6");
+      }
+      for (let seam = back + 1.42; seam < front; seam += 1.42) {
+        mesh.rect(x, floor + .013, seam, right - left, .034, "#c8cfc5");
+      }
+    }
 
     for (const gate of gates) {
       const {id, frame: pose, lounge: {left, right, benches}} = gate;
