@@ -85,6 +85,10 @@ const world = (() => {
   const cameraX = unit([1, 0, 1]);
   const cameraZ = unit([-1, 1, 1]);
   const cameraY = cross(cameraZ, cameraX);
+  const cameraAxes = [[cameraX, cameraY, cameraZ]];
+  for (let turn = 1; turn < 4; turn++) {
+    cameraAxes.push(cameraAxes[turn - 1].map(([x, y, z]) => [z, y, -x]));
+  }
   const lightZ = unit([-0.48, 1, -0.69]);
   const lightX = unit(cross([0, 1, 0], lightZ));
   const lightY = cross(lightZ, lightX);
@@ -100,11 +104,11 @@ const world = (() => {
     };
   }
 
-  function rayDepth(object, origin, minimumDepth) {
+  function rayDepth(object, origin, forward, minimumDepth) {
     const {mesh, x = 0, y = 0, z = 0} = object;
     const inverseRotation = inverseModelRotation(object);
     const start = inverseRotation(subtract(origin, [x, y, z]));
-    const direction = inverseRotation(cameraZ);
+    const direction = inverseRotation(forward);
     const {data} = mesh;
     let bounds = pickBounds.get(mesh);
     if (!bounds) {
@@ -141,10 +145,10 @@ const world = (() => {
       if (Math.abs(determinant) < 1e-8) continue;
       const relative = subtract(start, a);
       const u = dot(relative, perpendicular) / determinant;
-      if (u < 0 || u > 1) continue;
+      if (u < -1e-8 || u > 1 + 1e-8) continue;
       const normal = cross(relative, edgeAB);
       const v = dot(direction, normal) / determinant;
-      if (v < 0 || u + v > 1) continue;
+      if (v < -1e-8 || u + v > 1 + 1e-8) continue;
       const depth = dot(edgeAC, normal) / determinant;
       if (depth >= near - 1e-8 && depth <= far + 1e-8) closest = Math.max(closest, depth);
     }
@@ -186,9 +190,7 @@ const world = (() => {
     return result;
   }
 
-  function createRenderer(canvas) {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
-    if (!gl) throw new Error("WebGL 2 is unavailable");
+  function createWebGLRenderer(canvas, gl) {
     const scene = program(gl, `
       layout(location=0) in vec3 position;
       layout(location=1) in vec3 normal;
@@ -276,7 +278,7 @@ const world = (() => {
     function draw(objects, uniform, shadows) {
       let bound = null;
       for (const object of objects) {
-        if (shadows && object.castShadow === false) continue;
+        if (object.pickOnly || (shadows && object.castShadow === false)) continue;
         const drawable = meshes.get(object.mesh) || upload(object.mesh);
         if (drawable !== bound) gl.bindVertexArray(drawable.vao);
         bound = drawable;
@@ -286,75 +288,9 @@ const world = (() => {
       }
     }
 
-    const view = {zoom: 1, x: 0, y: 0, scale: 1, width: 1, height: 1};
-    let renderedObjects = [];
-    let renderedView = {...view};
-    function resize() {
-      const width = canvas.clientWidth, height = canvas.clientHeight;
-      const density = Math.min(window.devicePixelRatio || 1, 1.65);
-      const pixelWidth = Math.max(1, Math.round(width * density));
-      const pixelHeight = Math.max(1, Math.round(height * density));
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth;
-        canvas.height = pixelHeight;
-      }
-      Object.assign(view, {width, height, scale: Math.min(width / 151, height / 89) * view.zoom});
-    }
-
-    function project(x, y, z) {
-      const point = [x, y, z];
-      return [view.width * .495 + view.x + dot(cameraX, point) * view.scale,
-        view.height * .51 + view.y - dot(cameraY, point) * view.scale];
-    }
-
-    function projectBounds(object) {
-      const {mesh, x = 0, y = 0, z = 0} = object;
-      const [screenX, screenY] = project(x, y, z);
-      const inverseRotation = inverseModelRotation(object);
-      const rightAxis = inverseRotation(cameraX);
-      const upAxis = inverseRotation(cameraY);
-      const {data} = mesh;
-      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-      for (let i = 0; i < data.length; i += 9) {
-        const px = data[i], py = data[i + 1], pz = data[i + 2];
-        const horizontal = screenX + (px * rightAxis[0] + py * rightAxis[1] + pz * rightAxis[2]) * view.scale;
-        const vertical = screenY - (px * upAxis[0] + py * upAxis[1] + pz * upAxis[2]) * view.scale;
-        left = Math.min(left, horizontal);
-        top = Math.min(top, vertical);
-        right = Math.max(right, horizontal);
-        bottom = Math.max(bottom, vertical);
-      }
-      return {left, top, right, bottom};
-    }
-
-    function pickAircraft(x, y) {
-      const view = renderedView;
-      const horizontal = (x - view.width * .495 - view.x) / view.scale;
-      const vertical = (view.height * .51 + view.y - y) / view.scale;
-      const origin = cameraX.map((value, i) => horizontal * value + vertical * cameraY[i]);
-      let hit, depth = -Infinity;
-      for (const object of renderedObjects) {
-        if (!object.flightId) continue;
-        const candidate = rayDepth(object, origin, depth);
-        if (candidate > depth) {
-          hit = object;
-          depth = candidate;
-        }
-      }
-      if (!hit) return null;
-      // Buildings, bridges, and other scene geometry can cover part of an aircraft.
-      if (renderedObjects.some(object => !object.flightId && rayDepth(object, origin, depth) > depth)) return null;
-      return hit.flightId;
-    }
-
-    function render(objects, focus) {
-      resize();
-      if (focus) {
-        view.x = -dot(cameraX, focus) * view.scale;
-        view.y = dot(cameraY, focus) * view.scale;
-      }
+    return (objects, view) => {
       const halfW = view.width / (2 * view.scale), halfH = view.height / (2 * view.scale);
-      const viewMatrix = matrix(cameraX, cameraY, cameraZ, halfW, halfH,
+      const viewMatrix = matrix(...cameraAxes[view.turn], halfW, halfH,
         -.01 + 2 * view.x / view.width, -.02 - 2 * view.y / view.height);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
@@ -376,11 +312,220 @@ const world = (() => {
       gl.uniformMatrix4fv(sceneLoc.sun, false, lightMatrix);
       gl.uniform3fv(sceneLoc.light, lightZ);
       draw(objects, sceneLoc, false);
-      renderedObjects = objects;
+    };
+  }
+
+  // Draw to the same canvas and use the same projection and picking when
+  // the browser can't create a WebGL context. Cap the pixel count for CPUs.
+  function createSoftwareRenderer(canvas) {
+    const context = canvas.getContext("2d", {alpha: false});
+    if (!context) throw new Error("No canvas renderer is available");
+    let frame, pixels, depth, background, backgroundDepth, lastView, lastObjects;
+    const pack = (r, g, b) => 0xff000000 | (b << 16) | (g << 8) | r;
+    const scaleChannel = (color, ambient, sunlight) => Math.min(255, Math.round(255 * color * (ambient + sunlight)));
+    const screen = new Float64Array(9);
+
+    function drawObject(object, view, width, height, density) {
+      if (object.pickOnly) return;
+      const unrotate = inverseModelRotation(object);
+      const [rightAxis, upAxis, forwardAxis] = cameraAxes[view.turn];
+      const right = unrotate(rightAxis), down = unrotate(upAxis).map(value => -value);
+      const forward = unrotate(forwardAxis), sunlight = unrotate(lightZ), up = unrotate([0, 1, 0]);
+      const position = [object.x || 0, object.y || 0, object.z || 0];
+      const left = (view.width * .495 + view.x + dot(rightAxis, position) * view.scale) * density;
+      const top = (view.height * .51 + view.y - dot(upAxis, position) * view.scale) * density;
+      const originDepth = dot(forwardAxis, position);
+      const scale = view.scale * density;
+      const {data} = object.mesh;
+      for (let i = 0; i < data.length; i += 27) {
+        for (let vertex = 0; vertex < 3; vertex++) {
+          const index = i + vertex * 9, target = vertex * 3;
+          const x = data[index], y = data[index + 1], z = data[index + 2];
+          screen[target] = left + (right[0] * x + right[1] * y + right[2] * z) * scale;
+          screen[target + 1] = top + (down[0] * x + down[1] * y + down[2] * z) * scale;
+          screen[target + 2] = originDepth + forward[0] * x + forward[1] * y + forward[2] * z;
+        }
+        const [ax, ay, az, bx, by, bz, cx, cy, cz] = screen;
+        const leftPixel = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - .5));
+        const rightPixel = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx) - .5));
+        const topPixel = Math.max(0, Math.ceil(Math.min(ay, by, cy) - .5));
+        const bottomPixel = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - .5));
+        if (leftPixel > rightPixel || topPixel > bottomPixel) continue;
+
+        const abX = bx - ax, abY = by - ay, acX = cx - ax, acY = cy - ay;
+        const area = abX * acY - abY * acX;
+        if (Math.abs(area) < 1e-8) continue;
+        const normalX = data[i + 3], normalY = data[i + 4], normalZ = data[i + 5];
+        const diffuse = Math.max(0, normalX * sunlight[0] + normalY * sunlight[1] + normalZ * sunlight[2]);
+        const sky = Math.max(0, normalX * up[0] + normalY * up[1] + normalZ * up[2]) * .055;
+        const color = pack(scaleChannel(data[i + 6], .745 + sky, diffuse * .224),
+          scaleChannel(data[i + 7], .79 + sky, diffuse * .205),
+          scaleChannel(data[i + 8], .815 + sky, diffuse * .175));
+        const stepU = acY / area, stepV = -abY / area;
+        for (let y = topPixel; y <= bottomPixel; y++) {
+          const dx = leftPixel + .5 - ax, dy = y + .5 - ay;
+          let u = (dx * acY - dy * acX) / area, v = (abX * dy - abY * dx) / area;
+          let pixel = y * width + leftPixel;
+          for (let x = leftPixel; x <= rightPixel; x++, pixel++, u += stepU, v += stepV) {
+            if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) continue;
+            const distance = az + u * (bz - az) + v * (cz - az);
+            if (distance < depth[pixel] || Math.abs(distance) > clipDepth) continue;
+            depth[pixel] = distance;
+            pixels[pixel] = color;
+          }
+        }
+      }
+    }
+
+    return (objects, view, staticCount) => {
+      const {width, height} = canvas;
+      const density = width / Math.max(1, view.width);
+      if (!frame || frame.width !== width || frame.height !== height) {
+        frame = context.createImageData(width, height);
+        pixels = new Uint32Array(frame.data.buffer);
+        depth = new Float32Array(pixels.length);
+        lastView = null;
+      }
+      const cached = staticCount > 0 && lastView && Object.keys(view).every(key => view[key] === lastView[key]) &&
+        lastObjects.length === staticCount && lastObjects.every((object, i) => object === objects[i]);
+      if (cached) {
+        pixels.set(background);
+        depth.set(backgroundDepth);
+      } else {
+        pixels.fill(pack(120, 140, 122));
+        depth.fill(-Infinity);
+        for (let i = 0; i < staticCount; i++) drawObject(objects[i], view, width, height, density);
+        if (staticCount) {
+          background ??= new Uint32Array(pixels.length);
+          backgroundDepth ??= new Float32Array(depth.length);
+          if (background.length !== pixels.length) background = new Uint32Array(pixels.length);
+          if (backgroundDepth.length !== depth.length) backgroundDepth = new Float32Array(depth.length);
+          background.set(pixels);
+          backgroundDepth.set(depth);
+          lastView = {...view};
+          lastObjects = objects.slice(0, staticCount);
+        } else lastView = null;
+      }
+      for (let i = staticCount; i < objects.length; i++) drawObject(objects[i], view, width, height, density);
+      context.putImageData(frame, 0, 0);
+    };
+  }
+
+  function createRenderer(canvas) {
+    const gl = canvas.getContext("webgl2", {antialias: true, alpha: false});
+    const drawScene = gl ? createWebGLRenderer(canvas, gl) : createSoftwareRenderer(canvas);
+    const view = {zoom: 1, x: 0, y: 0, turn: 0, scale: 1, width: 1, height: 1};
+    let renderedObjects = [];
+    let renderedView = {...view};
+    function resize() {
+      const width = canvas.clientWidth, height = canvas.clientHeight;
+      const density = gl ? Math.min(window.devicePixelRatio || 1, 1.65)
+        : Math.min(1, 880 / Math.max(1, width), 680 / Math.max(1, height));
+      const pixelWidth = Math.max(1, Math.round(width * density));
+      const pixelHeight = Math.max(1, Math.round(height * density));
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      Object.assign(view, {width, height, scale: Math.min(width / 151, height / 89) * view.zoom});
+    }
+
+    function project(x, y, z, camera = view) {
+      const point = [x, y, z];
+      const [right, up] = cameraAxes[camera.turn];
+      return [camera.width * .495 + camera.x + dot(right, point) * camera.scale,
+        camera.height * .51 + camera.y - dot(up, point) * camera.scale];
+    }
+
+    function projectBounds(object) {
+      const {mesh, x = 0, y = 0, z = 0} = object;
+      const [screenX, screenY] = project(x, y, z);
+      const inverseRotation = inverseModelRotation(object);
+      const [rightAxis, upAxis] = cameraAxes[view.turn].map(inverseRotation);
+      const {data} = mesh;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let i = 0; i < data.length; i += 9) {
+        const px = data[i], py = data[i + 1], pz = data[i + 2];
+        const horizontal = screenX + (px * rightAxis[0] + py * rightAxis[1] + pz * rightAxis[2]) * view.scale;
+        const vertical = screenY - (px * upAxis[0] + py * upAxis[1] + pz * upAxis[2]) * view.scale;
+        left = Math.min(left, horizontal);
+        top = Math.min(top, vertical);
+        right = Math.max(right, horizontal);
+        bottom = Math.max(bottom, vertical);
+      }
+      return {left, top, right, bottom};
+    }
+
+    function rayOrigin(x, y, view) {
+      const horizontal = (x - view.width * .495 - view.x) / view.scale;
+      const vertical = (view.height * .51 + view.y - y) / view.scale;
+      const [right, up] = cameraAxes[view.turn];
+      return right.map((value, i) => horizontal * value + vertical * up[i]);
+    }
+
+    function pointOnPlane(x, y, height, camera = view) {
+      // Placement follows the camera even between a pan event and the next frame.
+      const origin = rayOrigin(x, y, camera);
+      const forward = cameraAxes[camera.turn][2];
+      const depth = (height - origin[1]) / forward[1];
+      return origin.map((value, i) => value + depth * forward[i]);
+    }
+
+    function turnCamera(step, camera = view) {
+      if (camera === view) resize();
+      const x = camera.width / 2, y = camera.height / 2;
+      const anchor = camera.scale && pointOnPlane(x, y, 0, camera);
+      camera.turn = (camera.turn + step + 4) % 4;
+      if (anchor) {
+        const [nextX, nextY] = project(...anchor, camera);
+        camera.x += x - nextX;
+        camera.y += y - nextY;
+      }
+    }
+
+    function pickObject(x, y, key) {
+      const origin = rayOrigin(x, y, renderedView);
+      const forward = cameraAxes[renderedView.turn][2];
+      let hit, depth = -Infinity;
+      for (const object of renderedObjects) {
+        if (!object[key]) continue;
+        const candidate = rayDepth(object, origin, forward, depth);
+        if (candidate > depth) {
+          hit = object[key];
+          depth = candidate;
+        }
+      }
+      if (!hit) return null;
+      if (renderedObjects.some(object => !object[key] && !object.guide && !object.pickOnly &&
+        rayDepth(object, origin, forward, depth) > depth)) return null;
+      return hit;
+    }
+
+    function render(objects, focus, staticCount = 0) {
+      resize();
+      if (focus) {
+        const [right, up] = cameraAxes[view.turn];
+        view.x = -dot(right, focus) * view.scale;
+        view.y = dot(up, focus) * view.scale;
+      }
+      renderedObjects = view.turn ? objects.map(object => object.cameraVariants?.[view.turn] ?? object) : objects;
+      drawScene(renderedObjects, view, staticCount);
       renderedView = {...view};
     }
 
-    return {view, render, project, projectBounds, pickAircraft};
+    function fit({left, right, back, front}) {
+      const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
+      const span = right - left + front - back;
+      const scale = Math.min(width * .88 / (span * cameraX[0]), height * .84 / (span * cameraY[0] + 12));
+      view.zoom = scale / Math.min(width / 151, height / 89);
+      const centre = [(left + right) / 2, 1, (back + front) / 2];
+      const [horizontal, vertical] = cameraAxes[view.turn];
+      view.x = -dot(horizontal, centre) * scale;
+      view.y = dot(vertical, centre) * scale;
+    }
+
+    return {view, render, project, projectBounds, pointOnPlane, fit, turnCamera,
+      pickAircraft: (x, y) => pickObject(x, y, "flightId"), pickStation: (x, y) => pickObject(x, y, "stationId")};
   }
 
   return {Mesh, createRenderer};
