@@ -54,6 +54,14 @@ test("camera turns preserve the zoom and centre and align rendering with map pic
   assert.ok(renderer.project(station.x, 1, station.z).every((value, axis) => Math.abs(value - initialStation[axis]) < 1e-8));
   renderer.turnCamera(-1);
   assert.equal(view.turn, 3);
+  // Rotating the device preserves a panned camera, including after a quarter turn.
+  const beforeResize = centre();
+  Object.assign(canvas, {clientWidth: 180, clientHeight: 320});
+  renderer.render(models);
+  const portraitCentre = renderer.pointOnPlane(90, 160, 0);
+  assert.ok(portraitCentre.every((coordinate, axis) => Math.abs(coordinate - beforeResize[axis]) < 1e-8));
+  assert.equal(view.zoom, 2);
+  Object.assign(canvas, {clientWidth: 320, clientHeight: 180});
   renderer.fit({left: -50, right: 15, back: -10, front: 30});
   renderer.render(models);
   assert.equal(view.turn, 3);

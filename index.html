@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=80">
-  <script defer src="renderer.js?v=8"></script>
+  <link rel="stylesheet" href="styles.css?v=81">
+  <script defer src="renderer.js?v=9"></script>
   <script defer src="layout.js?v=68"></script>
   <script defer src="airport.js?v=77"></script>
   <script defer src="passengers.js?v=73"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=55"></script>
-  <script defer src="game.js?v=142"></script>
+  <script defer src="terminal-planner.js?v=56"></script>
+  <script defer src="game.js?v=143"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -238,20 +238,6 @@
         </dl>
         <button type="button" id="planner-apply" title="Apply layout for the next shift" ><svg class="icon" aria-hidden="true"><use href="#tool-check"/></svg>Apply<span> layout</span></button>
       </header>
-      <p id="planner-funds" role="status" hidden></p>
-      <p id="planner-security-warning" role="alert" hidden></p>
-      <section id="planner-capacity-goal" aria-labelledby="planner-capacity-name" hidden>
-        <div class="planner-row">
-          <h3 id="planner-capacity-name"></h3>
-          <button type="button" id="planner-capacity-dismiss" title="Hide capacity guide" aria-label="Hide capacity guide"><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
-        </div>
-        <p id="planner-capacity-hint" aria-live="polite"></p>
-        <div class="planner-row">
-          <button type="button" id="planner-capacity-place" hidden>Use outlined spot</button>
-          <button type="button" id="planner-capacity-show" hidden>Show wall</button>
-          <button type="button" id="planner-capacity-manual">Place manually</button>
-        </div>
-      </section>
       <div id="planner-tip" hidden></div>
       <div id="planner-pin" hidden></div>
       <button type="button" id="planner-resize" class="planner-resize" data-part="exterior" title="Drag to resize the terminal" aria-label="Resize terminal wall" hidden>
@@ -267,57 +253,73 @@
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h20M8 6l-6 6 6 6m8-12 6 6-6 6"/></svg>
       </button>
       <div class="planner-bottom">
-        <div class="planner-message">
-          <section id="planner-inspector" aria-labelledby="planner-selection" hidden>
-            <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
-            <output id="planner-door-width" aria-live="polite" hidden></output>
-            <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
-          </section>
-          <div id="planner-structure" role="group" aria-label="Walls, floors and doors" hidden>
-            <button type="button" data-tool="wall">Wall</button>
-            <button type="button" data-tool="room">Room</button>
-            <button type="button" data-tool="door">Door</button>
-            <button type="button" data-tool="floor">Floor</button>
-            <button type="button" data-access-door="terminal-entrance">Move entrance</button>
-            <button type="button" data-access-door="arrivals-exit">Move arrivals exit</button>
-          </div>
-          <div id="planner-finishes" role="group" aria-label="Floor finish" hidden>
-            <button type="button" data-finish="oak">Oak</button>
-            <button type="button" data-finish="tile">Tile</button>
-            <button type="button" data-finish="carpet">Carpet</button>
-            <button type="button" data-finish="lift">Lift</button>
-          </div>
-          <div class="planner-row" id="planner-wing-actions" hidden>
-            <button type="button" id="planner-remove-wing" title="Remove this wing from the draft">Remove wing</button>
-          </div>
-          <p id="planner-feedback" role="status"></p>
-          <div class="planner-selection-actions">
-            <button type="button" id="planner-shrink" title="Shrink terminal by one step" hidden></button>
-            <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
-            <button type="button" id="planner-add-wing" title="Build a wing off this wall" hidden>Add wing</button>
-            <button type="button" id="planner-expand" title="Expand terminal by one step" hidden></button>
-            <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
-            <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
-            <button type="button" id="planner-copy" title="Duplicate (D)" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H3V3H16V5"/></svg>Copy</button>
-            <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
-            <button type="button" id="planner-clear" title="Clear the interior draft except occupied gates. Undo restores it." hidden>Clear interior</button>
-            <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
-          </div>
-        </div>
-        <section id="planner-tray" aria-label="Build catalogue" hidden>
-          <div class="planner-row">
-            <div id="planner-categories" role="group" aria-label="Build categories">
-              <button type="button" data-category="terminal">Terminal</button>
-              <button type="button" data-category="seating">Seats</button>
-              <button type="button" data-category="amenities">Services</button>
-              <button type="button" data-category="scenery">Decor</button>
-              <button type="button" data-category="grounds">Outdoors</button>
-              <button type="button" data-category="infrastructure">Infrastructure</button>
+        <div class="planner-panels">
+          <p id="planner-funds" role="status" hidden></p>
+          <p id="planner-security-warning" role="alert" hidden></p>
+          <section id="planner-capacity-goal" aria-labelledby="planner-capacity-name" hidden>
+            <div class="planner-row">
+              <h3 id="planner-capacity-name"></h3>
+              <button type="button" id="planner-capacity-dismiss" title="Hide capacity guide" aria-label="Hide capacity guide"><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
             </div>
-            <button type="button" id="planner-collapse" title="Close catalogue (Esc)" aria-label="Close catalogue (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
+            <p id="planner-capacity-hint" aria-live="polite"></p>
+            <div class="planner-row">
+              <button type="button" id="planner-capacity-place" hidden>Use outlined spot</button>
+              <button type="button" id="planner-capacity-show" hidden>Show wall</button>
+              <button type="button" id="planner-capacity-manual">Place manually</button>
+            </div>
+          </section>
+          <div class="planner-message">
+            <section id="planner-inspector" aria-labelledby="planner-selection" hidden>
+              <div class="planner-row"><h3 id="planner-selection" aria-live="polite"></h3><button type="button" id="planner-deselect" title="Deselect (Esc)" aria-label="Deselect (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button></div>
+              <output id="planner-door-width" aria-live="polite" hidden></output>
+              <div id="planner-gate-layouts" role="group" aria-label="Gate waiting area" hidden></div>
+            </section>
+            <div id="planner-structure" role="group" aria-label="Walls, floors and doors" hidden>
+              <button type="button" data-tool="wall">Wall</button>
+              <button type="button" data-tool="room">Room</button>
+              <button type="button" data-tool="door">Door</button>
+              <button type="button" data-tool="floor">Floor</button>
+              <button type="button" data-access-door="terminal-entrance">Move entrance</button>
+              <button type="button" data-access-door="arrivals-exit">Move arrivals exit</button>
+            </div>
+            <div id="planner-finishes" role="group" aria-label="Floor finish" hidden>
+              <button type="button" data-finish="oak">Oak</button>
+              <button type="button" data-finish="tile">Tile</button>
+              <button type="button" data-finish="carpet">Carpet</button>
+              <button type="button" data-finish="lift">Lift</button>
+            </div>
+            <div class="planner-row" id="planner-wing-actions" hidden>
+              <button type="button" id="planner-remove-wing" title="Remove this wing from the draft">Remove wing</button>
+            </div>
+            <p id="planner-feedback" role="status"></p>
+            <div class="planner-selection-actions">
+              <button type="button" id="planner-shrink" title="Shrink terminal by one step" hidden></button>
+              <button type="button" id="planner-move" title="Move" ><svg class="icon" aria-hidden="true"><use href="#tool-move"/></svg><span>Move</span></button>
+              <button type="button" id="planner-add-wing" title="Build a wing off this wall" hidden>Add wing</button>
+              <button type="button" id="planner-expand" title="Expand terminal by one step" hidden></button>
+              <button type="button" id="planner-keep" title="Confirm rotation at the original location (Enter)" hidden>Keep position</button>
+              <button type="button" id="planner-rotate" title="Rotate 90° (R)" ><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg>Rotate</button>
+              <button type="button" id="planner-copy" title="Duplicate (D)" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H3V3H16V5"/></svg>Copy</button>
+              <button type="button" id="planner-remove" title="Remove (Delete)" ><svg class="icon" aria-hidden="true"><use href="#tool-trash"/></svg>Remove</button>
+              <button type="button" id="planner-clear" title="Clear the interior draft except occupied gates. Undo restores it." hidden>Clear interior</button>
+              <button type="button" id="planner-cancel-placement" title="Cancel (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg>Cancel</button>
+            </div>
           </div>
-          <div id="planner-catalogue"></div>
-        </section>
+          <section id="planner-tray" aria-label="Build catalogue" hidden>
+            <div class="planner-row">
+              <div id="planner-categories" role="group" aria-label="Build categories">
+                <button type="button" data-category="terminal">Terminal</button>
+                <button type="button" data-category="seating">Seats</button>
+                <button type="button" data-category="amenities">Services</button>
+                <button type="button" data-category="scenery">Decor</button>
+                <button type="button" data-category="grounds">Outdoors</button>
+                <button type="button" data-category="infrastructure">Infrastructure</button>
+              </div>
+              <button type="button" id="planner-collapse" title="Close catalogue (Esc)" aria-label="Close catalogue (Esc)" ><svg class="icon" aria-hidden="true"><use href="#tool-close"/></svg></button>
+            </div>
+            <div id="planner-catalogue"></div>
+          </section>
+        </div>
         <div id="planner-tools" role="group" aria-label="Layout tools">
           <button type="button" id="planner-select" title="Select and move items" ><svg class="icon" aria-hidden="true"><use href="#tool-select"/></svg>Select</button>
           <button type="button" id="planner-build" title="Build (B)" aria-controls="planner-tray"><svg class="icon" aria-hidden="true"><use href="#tool-build"/></svg>Build</button>

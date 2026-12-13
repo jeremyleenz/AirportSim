@@ -416,7 +416,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const [px, py] = renderer.project(anchor.x, ground ? 0 : floor, anchor.z);
     const {width} = renderer.view;
     const top = panel.querySelector("header").offsetHeight + 8;
-    const bottom = panel.querySelector(".planner-bottom").offsetTop - 9;
+    const tools = panel.querySelector(".planner-bottom");
+    const bottom = tools.offsetLeft >= width ? renderer.view.height : tools.offsetTop - 9;
     pin.hidden = px < 0 || px > width || py < top || py > bottom;
     pin.style.left = px + "px";
     pin.style.top = py + "px";
@@ -574,7 +575,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     control("funds").textContent = shortfall ? currency.format(shortfall) + " over budget. Undo or remove an item." : "";
     paintCapacityGoal(busy);
     const hint = wallTool?.resize ? (["exterior", "center"].includes(wallTool.part)
-      ? "Click where the wall should go · Esc to cancel" : "Click where the wall should end · Esc to cancel")
+      ? "Choose where the wall should go" : "Choose where the wall should end")
       : wallTool?.kind === "wing" ? (wallTool.start ? "Choose the opposite corner outside the wall"
         : "Drag from an exterior wall or tap two corners · $220/m²")
       : grab ? placementHint()
@@ -585,6 +586,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
           : "Choose the first corner · $" + airportLayouts.finishes[material].price + "/m²"))
       : wallTool ? (wallTool.start ? "Choose the end point" : "Choose the start point · Draw outward to add a wing")
       : demolish ? "Select items to remove"
+      : exterior && capacityGoal?.expansion?.wall.id === selected.id ? ""
       : selected?.type === "cafe" ? (draft.cafeTableIds.has(selected.id) ? "Café seating" : "Shared seating") + " · Select again to pick up"
       : selected ? orientationHints[selected.type] ?? "Select again to pick up · Drag to pan"
       : tray.hidden ? "Select an item · Drag anywhere to pan" : "";
@@ -892,8 +894,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const fit = {gate: "Fits beside the apron.", carousel: "Fits beside the existing carousel.",
       checkIn: "Fits in the check-in row.", security: "Fits along the screening wall."};
     const hint = ready ? fit[type] + " Adding it brings the draft total to " + currency.format(constructionCost(applied, site)) + "."
-      : expansion ? "Drag the " + expansion.wall.label.toLowerCase() + " outward about " + expansion.distance.toFixed(1) +
-        " m. The outlines show the lounge and aircraft stand."
+      : expansion ? "Drag the " + expansion.wall.label.toLowerCase() + " out about " + expansion.distance.toFixed(1) +
+        " m for the outlined gate."
       : [site?.issue, setup[type]].filter(Boolean).join(" ");
     const message = control("capacity-hint");
     if (message.textContent !== hint) message.textContent = hint;
@@ -1111,8 +1113,13 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const step = selected.axis === "x" ? gridStepX : gridStepZ;
     finishResize(wallCandidate(selected[selected.axis] + sign * direction * step));
   }
-  shrink.addEventListener("click", () => nudgeWidth(-1));
-  expand.addEventListener("click", () => nudgeWidth(1));
+  for (const [button, direction] of [[shrink, -1], [expand, 1]]) {
+    button.addEventListener("click", () => {
+      nudgeWidth(direction);
+      // Updated dimensions can add a row above the button in the landscape panel.
+      button.scrollIntoView({block: "nearest", inline: "nearest"});
+    });
+  }
 
   function wallPoint(point) {
     const {x, z} = projectPoint(point);

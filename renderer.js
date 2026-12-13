@@ -419,6 +419,9 @@ const world = (() => {
     let renderedView = {...view};
     function resize() {
       const width = canvas.clientWidth, height = canvas.clientHeight;
+      // Keep the ground under the centre of the map fixed through orientation changes.
+      const changed = width !== view.width || height !== view.height;
+      const anchor = changed && view.scale && view.width > 1 && pointOnPlane(view.width / 2, view.height / 2, 0);
       const density = gl ? Math.min(window.devicePixelRatio || 1, 1.65)
         : Math.min(1, 880 / Math.max(1, width), 680 / Math.max(1, height));
       const pixelWidth = Math.max(1, Math.round(width * density));
@@ -428,6 +431,11 @@ const world = (() => {
         canvas.height = pixelHeight;
       }
       Object.assign(view, {width, height, scale: Math.min(width / 151, height / 89) * view.zoom});
+      if (anchor) {
+        const [x, y] = project(...anchor);
+        view.x += width / 2 - x;
+        view.y += height / 2 - y;
+      }
     }
 
     function project(x, y, z, camera = view) {
@@ -513,7 +521,13 @@ const world = (() => {
       renderedView = {...view};
     }
 
-    function fit({left, right, back, front}) {
+    function fit(bounds, defaultZoom = 1) {
+      resize();
+      if (!bounds) {
+        Object.assign(view, {zoom: defaultZoom, x: 0, y: 0});
+        return;
+      }
+      const {left, right, back, front} = bounds;
       const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
       const span = right - left + front - back;
       const scale = Math.min(width * .88 / (span * cameraX[0]), height * .84 / (span * cameraY[0] + 12));

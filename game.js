@@ -2085,8 +2085,7 @@
   function closePlanner() {
     terminalPlanner.close();
     game.removeAttribute("data-layout-mode");
-    const {x, y, zoom, turn} = previousMapView.camera;
-    Object.assign(renderer.view, {x, y, zoom, turn});
+    Object.assign(renderer.view, previousMapView.camera);
     showMobileView(previousMapView.mobile);
     $("#reset-view").setAttribute("aria-label", "Fit airport in view");
     if (report.contains(plannerOpener)) showShiftReport();
@@ -2301,8 +2300,10 @@
   }
 
   function placeMapLabels(labels) {
-    const gap = 6;
     const {width, height} = renderer.view;
+    const gap = mobileLayout.matches ? 2 : 6;
+    // In landscape there is more room beside the terminal than above it.
+    const verticalWeight = height < 320 && width > height * 2 ? 2 : 1;
     const occupied = mapOverlays.filter(element => !element.hidden).map(element => ({
       left: element.offsetLeft, top: element.offsetTop,
       right: element.offsetLeft + element.offsetWidth, bottom: element.offsetTop + element.offsetHeight
@@ -2323,7 +2324,7 @@
         const left = Math.max(gap, Math.min(width - w - gap, candidateX));
         for (const candidateY of ys) {
           const top = Math.max(gap, Math.min(height - h - gap, candidateY));
-          const d = (left - x) ** 2 + (top - y) ** 2;
+          const d = (left - x) ** 2 + verticalWeight * (top - y) ** 2;
           if (d >= distance || left + w > width - gap || top + h > height - gap) continue;
           if (occupied.some(box => left < box.right + gap && left + w > box.left - gap &&
               top < box.bottom + gap && top + h > box.top - gap)) continue;
@@ -2361,6 +2362,12 @@
     if (!plannerPanel.hidden) {
       terminalPlanner.draw();
       return;
+    }
+    // The map may have been hidden behind Operations when the viewport changed.
+    const {view} = renderer;
+    if (view.width !== canvas.clientWidth || view.height !== canvas.clientHeight) {
+      if (isFitted(view)) fit();
+      else if (view.zoom > maxMapZoom()) zoom(1);
     }
     const holding = flightAtHoldingPoint();
     const aircraft = state.flights.filter(flight => !isArriving(flight) || flight.stage === "inbound" || flight === holding)
@@ -2565,8 +2572,7 @@
   function fit() {
     if (!plannerPanel.hidden) terminalPlanner.fit();
     else if (renderer) {
-      if (airport.mapBounds) renderer.fit(airport.mapBounds);
-      else Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
+      renderer.fit(airport.mapBounds, fittedZoom);
       fittedView = {...renderer.view};
     }
     requestDraw = true;
@@ -2631,14 +2637,18 @@
       const {x, y} = mapPoint(event);
       zoom(Math.exp(-Math.max(-72, Math.min(72, event.deltaY)) * .003), [x, y]);
     }, {passive: false});
-    canvas.addEventListener("pointerdown", event => {
+    $("#map").addEventListener("pointerdown", event => {
       const touch = event.pointerType === "touch";
+      // The label hit areas cover much of the terminal on a phone. Let the
+      // canvas handle the gesture and activate the shortcut only for a tap.
+      const shortcut = touch && event.target.closest(".map-labels button");
+      if (event.target !== canvas && !shortcut) return;
       const panOnly = event.button === 1 && !plannerPanel.hidden;
       if ((!panOnly && event.button !== 0) || pointers.size >= 2 ||
         (pointers.size && (!touch || !pointers.values().next().value.touch))) return;
       const point = {...mapPoint(event), touch};
       pointers.set(event.pointerId, point);
-      tapOrigin = !panOnly && pointers.size === 1 ? {...point,
+      tapOrigin = !panOnly && pointers.size === 1 ? {...point, shortcut,
         flightId: !touch && plannerPanel.hidden ? aircraftAt(point, false) : null} : null;
       if (!plannerPanel.hidden) {
         if (tapOrigin) tapOrigin.wing = terminalPlanner.beginWingDrag(point);
@@ -2691,6 +2701,10 @@
         return;
       }
       if (moved) return;
+      if (origin.shortcut) {
+        origin.shortcut.click();
+        return;
+      }
       if (!plannerPanel.hidden) {
         terminalPlanner.tap(point, origin.touch);
         return;
@@ -2740,11 +2754,7 @@
   let requestDraw = true;
   let lastFrame = performance.now(), lastPaint = 0, lastDraw = 0;
   window.addEventListener("resize", () => {
-    const {view} = renderer ?? {};
-    const wasFitted = isFitted(view);
     fittedZoom = mapFitZoom();
-    if (!plannerPanel.hidden || wasFitted) fit();
-    else if (view?.zoom > maxMapZoom()) zoom(1);
     requestDraw = true;
   });
   function frame(timestamp) {
