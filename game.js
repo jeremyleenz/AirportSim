@@ -2373,6 +2373,11 @@
       moving.push({...vehicle, x: vehicle.x + distance * vehicle.dx, z: vehicle.z + distance * vehicle.dz});
     }
     const people = airport.passengerActors(scene.outfits, occupancy, scene.claimedLuggage, scene.securityTray, state.now);
+    if (!shiftComplete()) {
+      const staffedFlights = state.flights.filter(flight => boardingOpen(flight) ||
+        ["deplaning", "boarding", "closing"].includes(flight.stage));
+      people.push(...airport.staffActors(scene.staff, flow, staffedFlights, state.now));
+    }
     for (const {person, flight} of occupancy.security) {
       if (flight.id !== state.selected) continue;
       const [x, y, z] = person.position;

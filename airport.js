@@ -664,8 +664,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     mesh.box(x + .31, floor + .75, z - .1, .32, .038, .20, "#566864");
     mesh.box(x + .31, floor + .782, z - .1, .091, .082, .068, "#687b76");
     mesh.box(x + .31, floor + .848, z - .1, .36, .205, .086, ink);
-    mesh.box(x + .31, floor + .884, z - .053, .302, .134, .013, "#a2c7be");
-    mesh.box(x + .31, floor + .759, z + .12, .29, .031, .105, "#546863");
+    mesh.box(x + .31, floor + .884, z - .147, .302, .134, .013, "#a2c7be");
+    mesh.box(x + .31, floor + .759, z - .282, .29, .031, .105, "#546863");
     mesh.box(x - .36, floor + .75, z - .062, .31, .13, .28, "#667a76");
     mesh.box(x - .36, floor + .816, z + .081, .232, .031, .014, ink);
     mesh.box(x - .36, floor + .79, z + .105, .139, .018, .055, white);
@@ -1899,6 +1899,78 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return mesh;
   }
 
+  function staffMember(jacket, trim, skin, hair, working) {
+    const mesh = new Mesh();
+    mesh.ring(0, .013, 0, .23, .18, .007, "#a8b5aa", 8);
+    for (const x of [-.082, .082]) {
+      mesh.box(x, .019, .027, .127, .066, .209, "#344247");
+      mesh.box(x, .07, 0, .113, .42, .137, "#3e4c54");
+    }
+    mesh.ring(0, .44, 0, .161, .206, .37, jacket, 8);
+    mesh.ring(0, .795, 0, .064, .064, .073, skin, 8);
+    mesh.ring(0, .84, .011, .113, .107, .172, skin, 10);
+    mesh.ring(0, .972, -.011, .121, .111, .077, hair, 9);
+    mesh.box(0, .884, -.07, .176, .112, .074, hair);
+    mesh.box(0, .613, .127, .054, .165, .02, "#ede8d9");
+    mesh.box(0, .61, .145, .033, .102, .018, trim);
+    mesh.box(.098, .682, .136, .062, .044, .018, "#e8e2cb");
+    for (const side of [-1, 1]) {
+      const x = side * .162;
+      mesh.box(x, .612, 0, .104, .177, .135, jacket);
+      mesh.box(x, .764, .014, .104, .029, .105, trim);
+      if (working) {
+        mesh.box(x, .612, .105, .093, .089, .213, jacket);
+        mesh.box(x, .613, .22, .084, .071, .074, skin);
+      } else {
+        mesh.box(x, .452, .027, .097, .181, .106, jacket);
+        mesh.box(x, .416, .042, .083, .064, .09, skin);
+      }
+    }
+    return mesh;
+  }
+
+  function staffStations() {
+    const appearances = [["#bd8968", "#433c38"], ["#e0b18d", "#57453d"], ["#986849", "#353635"]];
+    function post(x, z, angle, jacket, trim, appearance) {
+      const [skin, hair] = appearances[appearance % appearances.length];
+      return {x, y: floor, z, angle, castShadow: false,
+        idle: staffMember(jacket, trim, skin, hair, false), working: staffMember(jacket, trim, skin, hair, true)};
+    }
+    const checkIn = new Map(checkInQueue.banks.map((bank, index) => [bank.id, bank.desks.map((deskX, desk) => {
+      const [x, z] = stationPoint(bank, deskX + .31, bank.baseZ - .77);
+      return post(x, z, bank.turn * Math.PI / 2, "#34736d", "#dbac55", index + desk);
+    })]));
+    const security = new Map(securityQueue.banks.map((bank, index) => {
+      const [x, z] = stationPoint(bank, bank.x + securityBelt.offsetX - .87, bank.baseZ + .83);
+      return [bank.id, [post(x, z, (bank.turn + 1) * Math.PI / 2, "#45637c", "#adbfc3", index + 1)]];
+    }));
+    const atGate = gates.map((gate, index) => {
+      const [x, , z] = gatePoint(gate, gateDoor + .87, gateDesk.z);
+      return post(x, z, gate.angle - Math.PI / 3, "#61516f", "#d5ab69", index + 2);
+    });
+    return {checkIn, security, gates: atGate};
+  }
+
+  function staffActors(stations, flow, staffedFlights, now) {
+    const actors = [];
+    function show({idle, working, ...pose}, busy) {
+      actors.push({...pose, mesh: busy ? working : idle});
+    }
+    for (const type of ["checkIn", "security"]) {
+      for (const bank of flow[type]) {
+        if (bank.status === "closed") continue;
+        const posts = stations[type].get(bank.id) ?? [];
+        const busy = bank.service && bank.service.finishesAt !== null;
+        for (const post of posts) show(post, busy);
+      }
+    }
+    for (const flight of staffedFlights) {
+      const post = stations.gates[flight.gate];
+      if (post) show(post, flow.boarding[flight.gate].scanUntil > now);
+    }
+    return actors;
+  }
+
   const terminalPaths = {
     queueRows, queueSpacing, bridgePath, boardingPath, boardingExit: bridgePath, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats,
     concessions, decorations,
@@ -2032,11 +2104,11 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     const securityHighlight = new Mesh().ring(0, .036, 0, .31, .31, .018, "#89c995", 10);
     const securityTray = new Mesh().box(0, 0, 0, .62, .05, .56, "#b2c9c3");
     const luggage = baggageColors.map(suitcase);
-    return {fixed: [...fixed, ...fleet], traffic, outfits, highlight, securityHighlight, securityTray, luggage,
+    return {fixed: [...fixed, ...fleet], traffic, outfits, staff: staffStations(), highlight, securityHighlight, securityTray, luggage,
       claimedLuggage: baggageColors.map(claimedSuitcase), baggageLoader: baggageLoader(), baggageTrain: baggageTrain()};
   }
 
-  return {gates, aircraft, scene, terminalScene, gateConnections, passengerActors, carryOnPosition, terminalPaths, floor, runwayX, runwayZ, taxiwayZ, westLinkX, eastLinkX,
+  return {gates, aircraft, scene, terminalScene, gateConnections, passengerActors, staffActors, carryOnPosition, terminalPaths, floor, runwayX, runwayZ, taxiwayZ, westLinkX, eastLinkX,
     airfieldTurn, apronJoint, airfieldPose, runwayName, holdingPosition, movedAlong,
     mapBounds: airfieldTurn % 2 || road.turn % 2 || movedAlong || layout.placements.runway || layout.placements.taxiway || layout.grounds.length
       ? airportLayouts.airportBounds(layout) : null,
