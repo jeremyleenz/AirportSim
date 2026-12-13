@@ -19,6 +19,7 @@
   const handlingCost = 2000;
   const baseFlightRevenue = 3800;
   const passengerFare = 41;
+  const missedPassengerCredit = 75;
   const startMinutes = 8 * 60 + 42;
   const secondsPerMinute = 3.4;
   const curfewMinutes = 19 * 60;
@@ -1155,7 +1156,12 @@
     action.textContent = labels[stage] ?? "";
     action.disabled = beforeBoarding || pastLastCall || (stage !== "parked" && stage !== "ready");
     close.hidden = stage !== "boarding" || waiting === 0;
-    if (!close.hidden) close.textContent = "Close boarding · " + waiting + (waiting === 1 ? " empty seat" : " empty seats");
+    if (!close.hidden) {
+      close.textContent = "Close boarding · " + waiting + (waiting === 1 ? " empty seat" : " empty seats");
+      const credits = flightPassengerCredits(flight, state.now, ({zone}) => zone !== "boarded" && zone !== "boarding");
+      if (credits) $("#detail-content").insertAdjacentHTML("beforeend", '<div class="flow-stats">' +
+        stat("Credits if boarding closes now", currency.format(credits)) + '</div>');
+    }
     upgrade.hidden = counts.security === 0 || flow.security.every(bank => bank.status === "open");
     if (!upgrade.hidden) paintOpenStaffing(upgrade, "security", counterNames.security.toLowerCase());
   }
@@ -1210,13 +1216,25 @@
     return Math.round((state.luggage.claimStats.creditWaitSeconds ?? 0) / secondsPerMinute * baggageCreditPerPassengerMinute);
   }
 
+  function flightPassengerCredits(flight, resolvedAt, missed = ({zone}) => zone !== "boarded") {
+    const checkInCutoff = Math.max(0, flight.takeoffAt - latestPassengerArrival * secondsPerMinute);
+    // Arrivals waiting outside a full terminal still have their original arrival time.
+    const presentBy = Math.min(resolvedAt, checkInCutoff);
+    return flight.manifest.filter(person => person.arrivalAt <= presentBy && missed(person)).length * missedPassengerCredit;
+  }
+
+  function passengerServiceCredits() {
+    return state.results.reduce((total, flight) => total + (flight.passengerCredits ?? 0), 0);
+  }
+
   function concessionReport() {
     return passengerFlow.concessionReport(flow, state.now, secondsPerMinute);
   }
 
   function treasuryBalance(concessions = concessionReport()) {
     return state.cash + concessions.sales - concessions.costs
-      - baseOperatingCost() - staffingCost("checkIn") - staffingCost("security") - baggageServiceCredits();
+      - baseOperatingCost() - staffingCost("checkIn") - staffingCost("security")
+      - baggageServiceCredits() - passengerServiceCredits();
   }
 
   function paintBaggageClaim({carousels, waiting, canPrioritise, claimPriority}, complete) {
@@ -1689,16 +1707,20 @@
     const due = clockMinutes(flight.takeoffAt);
     const lateMinutes = Math.max(0, liftoffMinute - due);
     const fine = departureFine(lateMinutes);
+    const passengerCredits = flightPassengerCredits(flight, start + liftoff);
     const net = revenue - handlingCost - fine;
     state.delayMinutes += lateMinutes;
     state.cash += net;
     state.results.push({id: flight.id, destination: flight.destination, due, takeoff: liftoffMinute,
-      missed: flight.passengers - boarded, revenue, fine});
+      missed: flight.passengers - boarded, revenue, fine, passengerCredits});
     state.movements.delete(flight);
     state.flights = state.flights.filter(item => item !== flight);
     if (state.selected === flight.id) state.selected = state.flights[0]?.id || "gate-" + flight.gate;
-    const fineMessage = fine ? " (" + currency.format(fine) + " late fine)" : "";
-    announce(flight.id + " airborne with " + boarded + " passengers. " + currency.format(net) + " net" + fineMessage + ".");
+    const charges = [fine && currency.format(fine) + " late fine",
+      passengerCredits && currency.format(passengerCredits) + " missed passenger credits"].filter(Boolean);
+    const chargeMessage = charges.length ? " (" + charges.join(", ") + ")" : "";
+    announce(flight.id + " airborne with " + boarded + " passengers. " +
+      currency.format(net - passengerCredits) + " net" + chargeMessage + ".");
   }
 
   function saveBetweenShifts(opening) {
@@ -1724,7 +1746,7 @@
     showShiftReport();
   }
 
-  function closeAtCurfew() {
+  function closeAtCurfew(creditThrough = state.now) {
     for (const movement of state.movements.values()) {
       if (movement.flight.stage === "outbound" && fitsCurfew(movement)) finishDeparture(movement);
     }
@@ -1734,7 +1756,8 @@
       const alreadyMissed = flight.manifest.filter(person => person.zone === "missed").length;
       state.missedPassengers += flight.passengers - alreadyMissed;
       state.results.push({id: flight.id, destination: flight.destination, due: clockMinutes(flight.takeoffAt),
-        takeoff: null, missed: flight.passengers, revenue: 0, fine: 0});
+        takeoff: null, missed: flight.passengers, revenue: 0, fine: 0,
+        passengerCredits: flightPassengerCredits(flight, creditThrough, () => true)});
     }
     // Freeze grounded aircraft and passengers in place for the end-of-day view.
     state.selected = null;
@@ -2019,6 +2042,7 @@
       stat("Extra check-in staffing", currency.format(0 - checkIn)) +
       stat("Extra security staffing", currency.format(0 - security)) + stat("Late takeoff fines", currency.format(0 - fines)) +
       stat("Baggage service credits", currency.format(0 - baggageServiceCredits())) +
+      stat("Missed passenger credits", currency.format(0 - passengerServiceCredits())) +
       stat("Closing treasury", currency.format(closingCash));
     paintConcessions(concessions.venues);
     $("#report-flights").innerHTML = results.map(({id, destination, due, takeoff, missed, fine}) => {
@@ -2504,8 +2528,9 @@
   debugSkipDay.hidden = !debugEnabled;
   debugSkipDay.addEventListener("click", () => {
     if (!debugEnabled || shiftComplete()) return;
+    const creditThrough = state.now;
     state.now = curfewAt;
-    closeAtCurfew();
+    closeAtCurfew(creditThrough);
   });
   function zoom(factor, anchor) {
     if (!renderer) return;

@@ -54,6 +54,8 @@ Ready flights get the next free baggage carousel automatically. When multiple re
 
 Baggage service credits cost $10 per passenger-minute after the first five minutes spent waiting for a free carousel once the bag is ready. The total is visible in Baggage claim during the shift and in the shift report. The report also counts passengers who waited over 25 minutes in total for their bags.
 
+Missed passenger credits cost $75 for each passenger who arrived at the airport at least 40 minutes before scheduled takeoff and still missed their flight. This includes people waiting to enter or clear security and passengers whose flight is cancelled at curfew. The boarding panel estimates the credits before you close boarding. The shift report lists the final cost separately from late takeoff fines and baggage credits.
+
 The shift ends after all departures, overnight arrivals, and baggage claims are resolved. At the 19:00 curfew, the shift ends and the report shows any baggage claims still open.
 
 ## Package for deployment

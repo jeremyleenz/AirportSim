@@ -12,7 +12,7 @@ In-game prompts guide players through gate assignment and dispatch as those acti
 
 ## 2. Carry the treasury and save progress (complete for MVP)
 
-The closing treasury carries into the next day after base operating costs, extra staffing, ground handling, fines, and baggage service credits. The base rate covers one staffed check-in counter, one staffed security lane, and keeping the terminal open. The shift report shows the opening and closing balances, the cost breakdown, and the time spent waiting for a free baggage carousel.
+The closing treasury carries into the next day after base operating costs, extra staffing, ground handling, fines, and baggage and missed-passenger service credits. The base rate covers one staffed check-in counter, one staffed security lane, and keeping the terminal open. The shift report shows the opening and closing balances, the cost breakdown, and the time spent waiting for a free baggage carousel.
 
 Progress saves in the browser during each shift, including when players pause or leave the tab. Reopening resumes at the saved time and preserves the pause state. At the end of each shift, the game saves the next day, treasury, timetable, and overnight aircraft. Players can use **Reset progress** in the Terminal tab and confirm to start a fresh Day 1 with the starter airport and treasury.
 
