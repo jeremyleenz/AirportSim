@@ -64,22 +64,21 @@ Applying a layout saves the changed positions, capacity upgrades, and updated tr
 4. **Furniture and decoration (complete).** Add individual seats, wide stalls, basins, hand dryers, two shops, signs, a flower box, a sculpture or a bin. Nearby gates share the available seats.
 5. **Airport grounds (complete).** Select terminal equipment and grounds items on the same map. In Build, use Infrastructure to locate the runway, taxiway, links, tower, road and car park. Decor includes trees and lights alongside indoor items. Existing outdoor placements load in place.
 
-## 6. Expand airline contracts and airport capacity
+## 6. Expand airline contracts and airport capacity (complete for MVP)
 
-Offer more route contracts from the same or different airlines. A route in a quieter window may suit the current airport, while one during a busy arrival period may justify building capacity first. Use holding traffic, queues, and baggage waits to judge where further expansion would help.
+Cairns and Perth bring the roster to seven optional airline contracts and 24 daily departures when all are signed. Players can preview the fixed flight times before signing and add gates, check-in desks, screening lanes, and baggage carousels as their airport grows. Holding aircraft, queues, and baggage waits show where more capacity would help.
 
-### Use passenger satisfaction to unlock premium routes
+### Use passenger satisfaction to unlock premium routes (complete)
 
-Measure passenger satisfaction across the whole shift using queue waits, departure delays, missed flights, and baggage waits. Use a rolling average across several shifts to unlock premium airline contracts, such as higher-paying routes. Show the average and the requirement for the next offer between shifts.
+Queenstown pays a $750 premium per completed departure and unlocks once passenger satisfaction averages at least 90% over the last three completed shifts. The contract offer shows the current average and the requirement between shifts.
 
-## 7. Add richer amenities
+## 7. Add richer amenities (complete for MVP)
 
 Screened passengers can make purchases at the café, restaurants and shops when they have time before boarding. The shift report records visits, purchases, sales, costs and net earnings for each venue. Completed visits, seating, restroom availability and décor visible along passenger routes contribute to satisfaction.
 
-- **Travelators.** Add placeable straight sections for long concourses once walking time regularly affects boarding. Let players choose the direction and leave a parallel walking route. Compare time saved against construction and operating costs.
-
 ## Longer-term ideas
 
+- **Travelators.** Add placeable straight sections for long concourses once walking time regularly affects boarding. Let players choose the direction and leave a parallel walking route. Compare time saved against construction and operating costs.
 - **Additional runways** move up when flights regularly wait for runway slots despite adequate gate and staffing capacity.
 - **Immigration** adds passport control alongside the first international contract that requires it.
 - **Parking** becomes a capacity and revenue decision once how passengers reach the airport affects gameplay.
