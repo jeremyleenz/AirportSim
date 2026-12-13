@@ -1591,3 +1591,30 @@ test("wall and room drawings create connected wings when they cross the shell", 
   assert.equal(wingFromWall(layout, from, {x: 24, z: 13}, "x"), null);
   assert.equal(wingFromWall(layout, {x: 26, z: 13}, to, "x"), null);
 });
+
+test("charging seats and modular grounds pieces retain their models, costs and usable footprints after saving", () => {
+  const placements = {
+    "unit-compactCharging-1": {x: 0, z: 16, turn: 2},
+    "unit-paving-1": {x: 27, z: 30.5},
+    "unit-paving-2": {x: 30, z: 30.5},
+    "unit-canopy-1": {x: 27, z: 30.5},
+    "unit-outdoorBench-1": {x: 27, z: 30.45}
+  };
+  const saved = readPlacements({}, placements);
+  assert.ok(saved);
+  assert.equal(saved["unit-compactCharging-1"].turn, 2);
+  const layout = withUpgrades({}, {placements: saved});
+  assert.equal(placementProblem(layout), "");
+  assert.equal(constructionCost(plan({}, {}), plan({}, saved)), 11050);
+  assert.equal(constructionCost(plan({}, saved), plan({}, {...saved, "unit-paving-2": {x: 33, z: 30.5}})), 0);
+
+  const airport = createAirport(layout);
+  const scene = airport.terminalScene();
+  assert.ok(Object.keys(saved).every(id => scene.some(model => model.stationId === id && model.mesh.data.length)));
+  const seats = airport.terminalPaths.sharedSeats.filter(spot => spot.id?.startsWith("unit-compactCharging-1-"));
+  assert.equal(seats.length, 2);
+  assert.ok(seats.every(spot => spot.airside && spot.seated && airport.terminalPaths.screenedWalkingMap.open(spot.position)));
+  assert.match(placementProblem(withUpgrades({}, {placements: {...saved, "unit-paving-2": {x: 29, z: 30.5}}})), /pedestrian paving/);
+  assert.match(placementProblem(withUpgrades({}, {placements: {"unit-outdoorBench-1": {x: 14.1, z: 29.9}}})), /arrivals exit/);
+  assert.match(placementProblem(withUpgrades({}, {placements: {"unit-cartBay-1": {x: 0, z: layout.airfield.taxiwayZ}}})), /aircraft routes/);
+});

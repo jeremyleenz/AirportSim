@@ -266,7 +266,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     const id = key.startsWith("unit-") ? nextNumber("unit-" + type + "-")
       : Object.hasOwn(repeatableAdditions, key) ? nextNumber(key + "-new-") : key;
-    const locations = {...old, [id]: {x: 0, z: key === "tree" ? 49 : 14}};
+    const locations = {...old, [id]: {x: 0, z: key === "tree" || equipment[type]?.type === "grounds" ? 49 : 14}};
     if (type === "restaurant") locations[id].seating = compactRestaurant ? "compact" : "standard";
     if ((layoutAdditions[key] ?? equipment[type])?.type === "shop") locations[id].walkIn = true;
     if (id === "cafe") locations.cafe = {...old.cafe, removed: false};
@@ -296,7 +296,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const preview = source.previewRenderer;
       const width = Math.max(6, item.width + item.depth + (item.stand ? 22 : 1.6));
       preview.view.zoom = 141 / width;
-      const level = item.type === "light" ? 1.45 : item.type === "tree" ? 1.1 : item.ground ? .8 : floor + .75;
+      const level = item.type === "grounds" ? (models[0].y ?? 0) + (item.height ?? .4) / 2
+        : item.type === "light" ? 1.45 : item.type === "tree" ? 1.1 : item.ground ? .8 : floor + .75;
       const center = item.stand ? airportLayouts.localPoint(item, 0, 10) : {x: item.x + item.offsetX, z: item.z + item.offsetZ};
       preview.render(models, [center.x, level, center.z]);
       const image = source.toDataURL("image/png");
@@ -314,9 +315,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const options = additionOptions().filter(([id]) => {
       if (category === "infrastructure") return true;
       const type = restores.get(id) ?? id.replace(/^unit-/, "");
-      const group = Object.hasOwn(capacityUpgrades, type) ? "terminal"
+      const group = equipment[type]?.category ?? (Object.hasOwn(capacityUpgrades, type) ? "terminal"
+        : equipment[type]?.type === "grounds" || ["tree", "light"].includes(type) ? "grounds"
         : ["chair", "seating", "claimSeats", "extra-seating-1", "extra-seating-2"].includes(type) ? "seating"
-        : Object.hasOwn(repeatableAdditions, type) || ["sign", "wcSign", "planter", "sculpture", "bin"].includes(type) ? "scenery" : "amenities";
+        : Object.hasOwn(repeatableAdditions, type) || ["sign", "wcSign", "planter", "sculpture", "bin"].includes(type) ? "scenery" : "amenities");
       return category === group;
     });
     for (const button of categories.querySelectorAll("button")) {

@@ -518,9 +518,9 @@ const airportLayouts = (() => {
     return {...placements, runway: {x: airfield.runwayX, z: placements.runway?.z ?? baseline.runway, turn}};
   }
 
-  function airportBounds({footprint, airfield, assets}) {
+  function airportBounds({footprint, airfield, assets, grounds}) {
     return footprintBounds([...footprint, ...airfieldStructures(airfield).map(item => boundsOf(item)),
-      ...Object.values(assets).map(asset => assetBounds(asset))]);
+      ...Object.values(assets).map(asset => assetBounds(asset)), ...grounds.map(item => assetBounds(item))]);
   }
 
   // Each edge uses the same local gate. Positive local Z always points indoors.
@@ -783,13 +783,28 @@ const airportLayouts = (() => {
     books: {type: "shop", label: "Bookshop", price: 7000},
     restaurant: {label: "Restaurant", price: restaurantLayouts.standard.price},
     chair: {type: "fixture", label: "Single seat", price: 1250, width: .9, depth: .95, approach: .72},
+    chargingLounge: {type: "fixture", category: "seating", label: "Charging lounge · Standard", price: 7800,
+      width: 5.4, depth: 1.6, approach: 1.12, seats: [-1.95, -.65, .65, 1.95]},
+    compactCharging: {type: "fixture", category: "seating", label: "Charging lounge · Compact", price: 4200,
+      width: 3, depth: 1.6, approach: 1.12, seats: [-.65, .65]},
+    quietPod: {type: "fixture", category: "seating", label: "Quiet seating pod", price: 5600,
+      width: 3, depth: 2.2, approach: 1.43, seats: [-.74, .74]},
+    playArea: {type: "fixture", label: "Family play area", price: 6400, width: 5.4, depth: 4, decor: true},
     basin: {type: "fixture", label: "Washbasin", price: 1800, width: 1.2, depth: .8, approach: .78},
     dryer: {type: "fixture", label: "Hand dryer", price: 950, width: .7, depth: .5, approach: .62},
     sign: {type: "fixture", label: "Direction sign", price: 700, width: 1.85, depth: .52},
     wcSign: {type: "fixture", label: "Toilet sign", price: 700, width: 1.2, depth: .52},
     planter: {type: "fixture", label: "Flower box", price: 1200, width: 2.2, depth: .86},
     sculpture: {type: "fixture", label: "Sculpture", price: 3600, width: 1.5, depth: 1.5},
-    bin: {type: "fixture", label: "Recycling bin", price: 500, width: .8, depth: .8, approach: .64}
+    bin: {type: "fixture", label: "Recycling bin", price: 500, width: .8, depth: .8, approach: .64},
+    canopy: {type: "grounds", label: "Kerbside canopy", price: 4500, width: 6, depth: 3, height: 2.8},
+    outdoorBench: {type: "grounds", label: "Outdoor bench", price: 1450, width: 3, depth: 1.2, height: .9},
+    paving: {type: "grounds", label: "Pedestrian paving", price: 450, width: 3, depth: 3, surface: true},
+    raisedBed: {type: "grounds", label: "Raised planting bed", price: 2100, width: 4.2, depth: 2, height: .95, decor: true},
+    treeGrove: {type: "grounds", label: "Tree grove", price: 2800, width: 5.4, depth: 4, height: 2.7, decor: true},
+    fountain: {type: "grounds", label: "Courtyard fountain", price: 5200, width: 4.2, depth: 4.2, height: 1.7, decor: true},
+    cartBay: {type: "grounds", label: "Baggage-cart staging bay", price: 3800, width: 6, depth: 3.5, height: 1.3},
+    serviceShed: {type: "grounds", label: "Airside service shed", price: 8900, width: 6, depth: 4.5, height: 3.2}
   };
   const builtUnit = new RegExp("^unit-(" + Object.keys(equipment).join("|") + ")-[1-9][0-9]*$");
   function catalogueUnit(id) {
@@ -1016,6 +1031,7 @@ const airportLayouts = (() => {
       restaurants: extra("restaurant").map(restaurant => ({...restaurant,
         ...(restaurantLayouts[restaurant.seating] ?? originalRestaurant)})),
       fixtures: extra("fixture"),
+      grounds: extra("grounds"),
       restrooms,
       restroomUnits,
       restroomStalls,
@@ -1303,6 +1319,8 @@ const airportLayouts = (() => {
       })),
       ...layout.fixtures.map(({id, label, variant, approach, x, z, width, depth, turn = 0}) =>
         ({...rotated(item(id, "fixture", label, x, z, width, depth), turn, 4), variant, approach})),
+      ...layout.grounds.map(({id, label, variant, surface, height, x, z, width, depth, turn = 0}) =>
+        ({...rotated(item(id, "grounds", label, x, z, width, depth), turn, 4), variant, surface, height, ground: true})),
       ...[...layout.shops, ...layout.restaurants].map(({id, type, x, z, label, width, depth, turn = 0, walkIn, seating}) =>
         ({...rotated(item(id, type, label, x, z, width, depth), turn, 4), walkIn, seating})),
       ...layout.restroomUnits.map(({id, x, frontZ, direction = 1, roomSize, roomCount, turn = direction === 1 ? 0 : 2, label = "Restroom block"}) =>
@@ -1395,7 +1413,7 @@ const airportLayouts = (() => {
     const horizontal = (left, right) => [left + width / 2 - offsetX, right - width / 2 - offsetX];
     const vertical = (back, front) => [back + depth / 2 - offsetZ, front - depth / 2 - offsetZ];
     let limits;
-    if (type === "tree" || type === "light" || type === "tower") {
+    if (["tree", "light", "tower", "grounds"].includes(type)) {
       const road = assetBounds(layout.assets.road);
       limits = [Math.min(-77, road.left - 5), Math.max(77, road.right + 5),
         Math.min(-70 + backShift, road.back - 5), Math.max(70, road.front + 11)];
@@ -1642,6 +1660,12 @@ const airportLayouts = (() => {
       Math.abs(a.z + a.offsetZ - b.z - b.offsetZ) < (a.depth + b.depth) / 2 + clearance;
   }
 
+  function groundsObstructions(item) {
+    if (item.variant !== "canopy") return [boundsOf(item)];
+    return [-2.77, 2.77].flatMap(x => [-1.27, 1.27].map(z =>
+      boundsOf({...localPoint(item, x, z), width: .36, depth: .36})));
+  }
+
   // Compile one visibility graph for the floor. Draft validation and passengers
   // use identical wall openings, conveyor footprints and queue approaches.
   function walkingMap(layout, {screeningClosed = false} = {}) {
@@ -1668,7 +1692,12 @@ const airportLayouts = (() => {
     for (const fixture of layout.fixtures) {
       // Leave seat centres open so a passenger can sit down and get up.
       if (fixture.variant === "chair") block(fixture, 0, -.3, .85, .14);
-      else block(fixture, 0, 0, fixture.width, fixture.depth);
+      else if (fixture.seats) {
+        block(fixture, 0, -fixture.depth / 2 + .19, fixture.width, .3);
+        if (fixture.variant === "quietPod") {
+          for (const side of [-1, 1]) block(fixture, side * 1.4, -.17, .2, 1.73);
+        }
+      } else block(fixture, 0, 0, fixture.width, fixture.depth);
     }
     for (const shop of layout.shops) {
       if (shop.walkIn) {
@@ -2034,6 +2063,32 @@ const airportLayouts = (() => {
       taxiLanes.some(lane => overlaps(lane, item, 0)));
     if (obstacle) return "Move the " + obstacle.label.toLowerCase() + " clear of the gate taxi lane.";
     const pavement = [...airfieldItems, ...items.filter(({type}) => ["road", "parking", "gate"].includes(type))];
+    const grounds = items.filter(({type}) => type === "grounds");
+    const scenery = items.filter(({type}) => ["tower", "tree", "light"].includes(type));
+    for (const [index, item] of grounds.entries()) {
+      const area = boundsOf(item);
+      if (layout.footprint.some(rect => intersectionArea(rect, area) > 1e-8) ||
+          pavement.some(surface => intersectionArea(area, boundsOf(surface.stand ?? surface, .04)) > 1e-8) ||
+          taxiLanes.some(lane => overlaps(item, lane, .04)) || driveway && intersectionArea(driveway, area) > 1e-8) {
+        return `Keep the ${item.label.toLowerCase()} clear of the terminal, roads and aircraft routes.`;
+      }
+      const colliders = grounds.slice(index + 1).filter(other => item.surface === other.surface);
+      if (!item.surface) colliders.push(...scenery);
+      const conflict = colliders.find(other => {
+        if (item.variant === "canopy" && other.height < 2.4) {
+          return groundsObstructions(item).some(post => intersectionArea(post, boundsOf(other)) > 1e-8);
+        }
+        if (other.variant === "canopy" && item.height < 2.4) {
+          return groundsObstructions(other).some(post => intersectionArea(post, area) > 1e-8);
+        }
+        return intersectionArea(area, boundsOf(other)) > 1e-8;
+      });
+      if (conflict) return `Leave space between the ${item.label.toLowerCase()} and ${conflict.label.toLowerCase()}.`;
+      if (item.surface) continue;
+      const obstacles = groundsObstructions(item);
+      const door = layout.accessDoors.find(door => obstacles.some(rect => intersectionArea(rect, accessDoorApproach(door)) > 1e-8));
+      if (door) return `Leave space outside the ${door.label.toLowerCase()} for passengers.`;
+    }
     const shrinking = terminal.left > layout.baseline.left || terminal.front < layout.baseline.front ||
       layout.baggageClaim.outerX < layout.baseline.right;
     for (const item of items) {
@@ -2166,7 +2221,8 @@ const airportLayouts = (() => {
       if (sorted.some(item => overlaps(item, gate, .12))) return `Keep ${gate.label}'s boarding lounge clear.`;
     }
     for (const fixture of layout.fixtures.filter(item => item.approach)) {
-      const approach = {...localPoint(fixture, 0, fixture.approach), width: .4, depth: .4, offsetX: 0, offsetZ: 0};
+      const approach = {...localPoint(fixture, 0, fixture.approach),
+        ...sizeAfterRotation({width: fixture.seats ? fixture.width : .4, depth: .4}, fixture.turn)};
       if ([...furniture, ...sorted, ...dividers].some(item => item.id !== fixture.id && overlaps(approach, item, 0)))
         return "Keep the front of the " + fixture.label.toLowerCase() + " clear.";
     }

@@ -158,8 +158,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {sharedBenches, cafe, cafeTables, restrooms, seatingNook, shops, restaurants} = layout;
   const decorations = [
     ...layout.landscape.map(({x, z, scale = 1}) => ({x, z, clearance: scale * .8})),
-    ...layout.fixtures.filter(({variant}) => ["sign", "wcSign", "planter", "sculpture", "bin"].includes(variant))
-      .map(({x, z, width, depth}) => ({x, z, clearance: Math.hypot(width, depth) / 2 + .05}))
+    ...layout.fixtures.filter(({variant, decor}) => decor || ["sign", "wcSign", "planter", "sculpture", "bin"].includes(variant))
+      .map(({x, z, width, depth, decor}) => ({x, z, clearance: (decor ? Math.min(width, depth) : Math.hypot(width, depth)) / 2 + .05})),
+    ...layout.grounds.filter(({decor}) => decor).map(({x, z, width, depth}) =>
+      ({x, z, clearance: Math.min(width, depth) / 2 + .05, outside: true}))
   ];
   const concessions = [
     ...(!cafe.removed ? [{id: cafe.id, label: "Café", kind: "cafe"}] : []),
@@ -220,7 +222,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   const sharedSeats = sharedBenches.flatMap(({x, z, turn = 0, aisleX = x - 1.95}) => benchSeats(x, z, 0, aisleX, turn));
-  const chairs = layout.fixtures.filter(item => item.variant === "chair");
+  const chairs = layout.fixtures.filter(item => item.variant === "chair" || item.seats);
   const looseTables = cafeTables.filter(table => !table.parent);
   const screened = chairs.length || looseTables.length || concessions.length
     ? airportLayouts.walkingMap(layout, {screeningClosed: true}) : null;
@@ -253,13 +255,16 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   }
 
   for (const chair of chairs) {
-    const {x, z} = localPoint(chair, 0, chair.approach);
-    const access = [x, floor, z];
-    // A freestanding seat can serve a nearby gate without belonging to its block.
-    const nearby = gateDoors.flatMap((door, index) =>
-      Math.hypot(door[0] - x, door[2] - z) <= 15 && walksFromGate[index](access).length ? [index] : []);
-    sharedSeats.push({id: chair.id, position: [chair.x, floor, chair.z], angle: (chair.turn ?? 0)*Math.PI/2,
-      seated: true, access: [access], nearby});
+    for (const [index, dx] of (chair.seats ?? [0]).entries()) {
+      const {x, z} = localPoint(chair, dx, chair.approach);
+      const access = [x, floor, z];
+      const seat = localPoint(chair, dx, 0);
+      const reachable = walksFromGate.flatMap((route, gate) => route(access).length ? [gate] : []);
+      const nearby = reachable.filter(gate => Math.hypot(gateDoors[gate][0] - x, gateDoors[gate][2] - z) <= 15);
+      sharedSeats.push({id: chair.seats ? `${chair.id}-seat-${index + 1}` : chair.id,
+        position: [seat.x, floor, seat.z], angle: (chair.turn ?? 0) * Math.PI / 2,
+        seated: true, access: [access], nearby, ...(chair.seats ? {airside: reachable.length > 0} : {})});
+    }
   }
 
   const extraCafeSeats = [];
@@ -514,6 +519,90 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       else lamp(mesh, 0, 0, height, dual);
       const y = type !== "plant" && paved ? floor : 0;
       return {mesh, x, y, z, angle: turn * Math.PI / 2, stationId: id, stationEquipment: true};
+    });
+  }
+
+  function groundsScene() {
+    const onForecourt = (x, z) => x >= forecourt.left && x <= forecourt.right && z >= forecourt.back && z <= forecourt.front;
+    return layout.grounds.map(item => {
+      const {id, x, z, turn = 0, variant, width, depth, surface} = item;
+      const mesh = new Mesh();
+      const y = surface ? 0 : onForecourt(x, z) ? floor : .024;
+      const box = (x, y, z, width, height, depth, color) => mesh.box(x, y, z, width, height, depth, color);
+      if (surface) {
+        // Each slab meets the paving or grass below it, including transitions at the forecourt edge.
+        const colors = ["#b0ada0", "#c6c3b2", "#bbb6a6"];
+        for (let row = -1; row <= 1; row++) for (let column = -1; column <= 1; column++) {
+          const at = localPoint(item, column, row);
+          const top = (onForecourt(at.x, at.z) ? floor : 0) + .027;
+          box(column, terrain, row, .987, top - terrain, .987, colors[(row + 1 + (column + 1) * 2) % 3]);
+        }
+      } else if (variant === "canopy") {
+        for (const side of [-1, 1]) {
+          for (const end of [-1, 1]) {
+            box(side * 2.77, -.82, end * 1.27, .16, 3.37, .16, frame);
+            box(side * 2.77, 0, end * 1.27, .34, .11, .34, "#c0c9bf");
+          }
+          box(0, 2.47, side * 1.27, 5.97, .15, .14, frame);
+        }
+        box(0, 2.61, 0, width, .16, depth, "#b9d2cd");
+        for (let x = -2.5; x <= 2.5; x += 1) box(x, 2.765, 0, .055, .033, depth, "#779d9b");
+        box(0, 2.635, 1.45, width, .12, .1, teal);
+      } else if (variant === "outdoorBench") {
+        for (const side of [-1, 1]) box(side * 1.13, 0, 0, .16, .62, .73, frame);
+        for (const z of [-.29, -.09, .11, .31]) box(0, .39, z, 2.85, .083, .178, "#b19162");
+        for (const height of [.61, .81]) box(0, height, -.38, 2.85, .16, .09, "#b19162");
+      } else if (variant === "raisedBed") {
+        box(0, 0, 0, width, .35, depth, "#a8a696");
+        box(0, .35, 0, width - .22, .07, depth - .22, "#625d48");
+        for (const [index, x] of [-1.55, -.8, 0, .8, 1.55].entries()) {
+          mesh.ring(x, .4, index % 2 ? .24 : -.22, .45, .29, .37, "#68886c", 8);
+          mesh.ring(x + .08, .69, index % 2 ? .31 : -.15, .17, .22, .19, index % 2 ? "#d6b874" : "#a77487", 8);
+        }
+      } else if (variant === "treeGrove") {
+        mesh.flat([[-2.5,-1.06],[-1.75,-1.86],[1.58,-1.78],[2.55,-.6],[2.38,.97],[1.23,1.9],[-1.42,1.73],[-2.57,.66]], .019, "#7b8868");
+        tree(mesh, -1.56, -.29, .87);
+        tree(mesh, 0, .72, 1.1);
+        tree(mesh, 1.52, -.59, .93);
+      } else if (variant === "fountain") {
+        mesh.ring(0, 0, 0, 2.06, 2.06, .33, "#b2b8ae", 16);
+        mesh.ring(0, .329, 0, 1.83, 1.83, .011, "#649da9", 16);
+        mesh.ring(0, .34, 0, .34, .23, .82, "#aebeb4", 10);
+        mesh.ring(0, 1.06, 0, .32, .67, .24, "#c6cdc0", 12);
+        mesh.ring(0, 1.298, 0, .55, .55, .009, "#8bc2c7", 12);
+        mesh.ring(0, 1.3, 0, .075, .031, .37, "#b4dbdd", 8);
+        for (let n = 0; n < 8; n++) {
+          const angle = n * Math.PI / 4;
+          const dx = Math.cos(angle), dz = Math.sin(angle);
+          mesh.line([dx * .75, dz * .75], [dx * 1.21, dz * 1.21], .032, .343, "#a9ced0");
+        }
+      } else if (variant === "cartBay") {
+        box(0, 0, 0, width, .084, depth, "#828d8a");
+        for (const side of [-1, 1]) {
+          mesh.rect(side * 2.85, .092, 0, .1, 3.22, paint);
+          mesh.rect(0, .092, side * 1.59, 5.78, .1, paint);
+        }
+        for (const x of [-1.8, 0, 1.8]) {
+          box(x, .24, 0, 1.22, .33, 2.08, "#d4a153");
+          for (const side of [-1, 1]) {
+            mesh.ring(x + side * .57, .086, -.57, .15, .15, .25, ink, 8);
+            mesh.ring(x + side * .57, .086, .57, .15, .15, .25, ink, 8);
+            box(x + side * .54, .57, -.07, .1, .44, 1.89, "#dea84f");
+          }
+          box(x, .58, -.92, 1.1, .45, .11, "#bd8946");
+          box(x, .26, 1.19, .18, .085, .34, frame);
+        }
+      } else if (variant === "serviceShed") {
+        box(0, 0, 0, width, .16, depth, "#b2b8af");
+        box(0, .16, 0, 5.73, 2.67, 4.24, "#a9b8ae");
+        box(0, 2.83, 0, width, .25, depth, frame);
+        box(-.48, .16, 2.13, 3.73, 2.33, .14, "#566d72");
+        for (let h = .31; h < 2.4; h += .16) box(-.48, h, 2.208, 3.7, .028, .02, "#819799");
+        box(2, .16, 2.13, .77, 1.96, .12, "#47626a");
+        box(2, 1.54, 2.2, .51, .34, .028, "#a4ced0");
+        box(1.52, 3.08, -.77, 1.17, .12, .78, "#839a99");
+      }
+      return {mesh, x, y, z, angle: turn * Math.PI / 2, stationId: id, stationEquipment: true, castShadow: !surface};
     });
   }
 
@@ -808,9 +897,42 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     return objects;
   }
 
-  function furnish(mesh, variant) {
+  function furnish(mesh, {variant, width, depth, seats}) {
     const box = (x, y, z, w, h, d, color) => mesh.box(x, floor + y, z, w, h, d, color);
-    if (variant === "chair") {
+    if (seats) {
+      const pod = variant === "quietPod";
+      const textile = pod ? "#798d76" : "#518b96";
+      mesh.rect(0, floor + .044, 0, width, depth, pod ? "#b2ad8c" : "#6b9599");
+      box(0, 0, -depth / 2 + .19, width - .04, pod ? 1.45 : .92, .3, pod ? "#baaa8b" : frame);
+      if (pod) for (const side of [-1, 1]) {
+        box(side * 1.4, 0, -.17, .2, 1.3, 1.73, "#baaa8b");
+        box(side * 1.28, .42, -.2, .12, .72, 1.33, textile);
+      }
+      for (const x of seats) {
+        box(x, 0, -.03, .86, .28, .83, frame);
+        box(x, .28, .03, .91, .14, .79, textile);
+        box(x, .38, -.39, .91, .52, .19, textile);
+        if (!pod) {
+          box(x + .55, .28, .03, .16, .35, .75, frame);
+          box(x + .55, .63, .11, .16, .032, .17, ink);
+          box(x + .55, .658, .09, .066, .011, .063, "#9ae5ba");
+        }
+      }
+    } else if (variant === "playArea") {
+      box(0, 0, 0, width - .02, .06, depth - .02, "#649398");
+      for (const [index, x] of [-1.8, -.6, .6, 1.8].entries()) {
+        box(x, .061, .99, 1.18, .012, 1.25, index % 2 ? "#87b5b4" : "#a0c5bc");
+      }
+      box(.6, .06, -.64, 1.08, .66, 1.23, "#dcb65e");
+      for (const x of [-.02, 1.22]) box(x, .06, -.64, .13, 1.07, 1.23, "#be8054");
+      for (let step = 0; step < 4; step++) {
+        box(.6, .06, .95 - step * .22, .86, .16 + step * .14, .27, "#e6c375");
+      }
+      for (const [x, z, size, color] of [[-1.63, -.7, .53, "#d68670"], [-1.04, .03, .4, "#d5af60"], [1.89, .69, .45, "#9eabb9"]]) {
+        mesh.ring(x, floor + .06, z, size, size * .93, .32 + size / 3, color, 8);
+      }
+      box(0, .06, -1.86, 5.3, .52, .18, "#9bb4aa");
+    } else if (variant === "chair") {
       for (const x of [-.285, .285]) {
         box(x, .02, 0, .073, .235, .41, frame);
         box(x, 0, 0, .168, .042, .54, "#84968c");
@@ -1219,7 +1341,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (const {id, x, z, turn = 0, parent} of cafeTables) {
       drawCafeTable(orientedEquipment(parent ?? id, x, z, turn));
     }
-    for (const {id, variant, x, z, turn = 0} of layout.fixtures) furnish(orientedEquipment(id, x, z, turn), variant);
+    for (const fixture of layout.fixtures) {
+      const {id, x, z, turn = 0} = fixture;
+      furnish(orientedEquipment(id, x, z, turn), fixture);
+    }
     for (const shop of shops) drawShop(orientedEquipment(shop.id, shop.x, shop.z, shop.turn ?? 0), shop);
     for (const restaurant of restaurants) drawRestaurant(orientedEquipment(restaurant.id, restaurant.x, restaurant.z, restaurant.turn ?? 0), restaurant);
     for (const {x, z, endX, endZ, material} of layout.floors) {
@@ -1854,6 +1979,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       ...(includeConnections ? gateConnections(editing) : []),
       ...groundEquipment(),
       ...landscapeScene(),
+      ...groundsScene(),
       runway(),
       ...terminal(),
       ...stationScene(),
@@ -1912,7 +2038,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
   return {gates, aircraft, scene, terminalScene, gateConnections, passengerActors, carryOnPosition, terminalPaths, floor, runwayX, runwayZ, taxiwayZ, westLinkX, eastLinkX,
     airfieldTurn, apronJoint, airfieldPose, runwayName, holdingPosition, movedAlong,
-    mapBounds: airfieldTurn % 2 || road.turn % 2 || movedAlong || layout.placements.runway || layout.placements.taxiway
+    mapBounds: airfieldTurn % 2 || road.turn % 2 || movedAlong || layout.placements.runway || layout.placements.taxiway || layout.grounds.length
       ? airportLayouts.airportBounds(layout) : null,
     luggageFromDesk, luggageToAircraft,
     baggageClaim, baggageColors};

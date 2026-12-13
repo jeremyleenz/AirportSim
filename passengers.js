@@ -524,10 +524,15 @@ function createPassengerFlow(airport) {
     if (person.amenities?.decor || now < (person.nextDecorCheck ?? 0) || Math.abs(y - floor) > .12) return;
     person.nextDecorCheck = now + 2 + (person.index % 5) * .35;
     const start = point(x, z);
+    const outside = !contains(start);
+    const door = person.zone === "arrivalsExit" ? airsideExit : entrance;
+    const approach = outside && accessDoorPoint(door, 0, 1);
     const seesDecor = terminalPaths.decorations.some(item => {
       const dx = item.x - x, dz = item.z - z;
       const distance = Math.hypot(dx, dz);
       if (distance > 4.5) return false;
+      if (item.outside) return outside &&
+        (item.x - door.x) * (approach.x - door.x) + (item.z - door.z) * (approach.z - door.z) > 0;
       if (distance <= item.clearance) return true;
       const reach = 1 - item.clearance / distance;
       return direct(start, point(x + dx * reach, z + dz * reach));
