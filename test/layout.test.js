@@ -1287,6 +1287,19 @@ test("entrance and exit widths survive moves, saves, and exterior wall resizing"
   assert.match(placementProblem(withUpgrades({}, {placements: move({}, resized, exit.id, {width: 2.85})})), /arrivals exit clear/);
 });
 
+test("trees and streetlights keep their full model height on the terminal forecourt", () => {
+  const layout = withUpgrades({}, {placements: {
+    "tree-new-1": {x: -18, z: 30.5}, "light-new-1": {x: -14, z: 30.5}
+  }});
+  assert.equal(placementProblem(layout), "");
+  const models = createAirport(layout).terminalScene();
+  for (const id of ["tree-new-1", "light-new-1"]) {
+    const model = models.find(candidate => candidate.stationId === id);
+    assert.equal(model.y, layout.terminal.floor);
+    assert.ok(model.mesh.data.some((value, index) => index % 9 === 1 && value > 2));
+  }
+});
+
 test("loose tables serve a reachable café or supply ordinary seats near a gate", () => {
   const near = "unit-cafe-1", far = "unit-cafe-2";
   const placements = {"wall-west": {x: -45, z: 17}, [near]: {x: -37, z: 22, turn: 1}, [far]: {x: -40, z: 16, turn: 2}};

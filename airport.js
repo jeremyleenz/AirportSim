@@ -477,9 +477,10 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       const mesh = new Mesh();
       const paved = x >= forecourt.left && x <= forecourt.right && z >= forecourt.back && z <= forecourt.front;
       if (type === "plant") planter(mesh, 0, floor, 0, scale);
-      else if (type === "tree") tree(mesh, 0, paved ? floor : 0, 0, scale);
-      else lamp(mesh, 0, paved ? floor : 0, height, dual);
-      return {mesh, x, z, angle: turn * Math.PI / 2, stationId: id, stationEquipment: true};
+      else if (type === "tree") tree(mesh, 0, 0, scale);
+      else lamp(mesh, 0, 0, height, dual);
+      const y = type !== "plant" && paved ? floor : 0;
+      return {mesh, x, y, z, angle: turn * Math.PI / 2, stationId: id, stationEquipment: true};
     });
   }
 
