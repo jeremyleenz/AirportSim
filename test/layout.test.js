@@ -218,6 +218,51 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   assert.equal(constructionCost(base, site), constructionCost(base, expanded) + 140000);
 });
 
+test("additional gates have stable numbers, restore from saves, and charge once per new stand", () => {
+  const upgrades = {gate: airportLayouts.upgrades.gate.site.id};
+  const placements = {...airportLayouts.newGamePlacements(),
+    "wall-west": {x: -70.35, z: 18}, "wall-east": {x: 46.65, z: 18},
+    tower: {x: 51.05, z: 10.5}, "wall-lobby-3": {x: 12.75, z: 14.8, endX: 26.05, endZ: 14.8},
+    A01: {x: -17.5, z: -4.75, edgeId: "wall-back", seating: "compact"},
+    A02: {x: 5.5, z: -4.75, edgeId: "wall-back", seating: "compact"},
+    A03: {x: -39.8, z: -4.75, edgeId: "wall-back", seating: "compact", standalone: true}
+  };
+  for (const id of ["plant-concourse", "shared-bench-4", "shared-bench-5", "shared-bench-6"]) {
+    placements[id] = {...placements[id], removed: true};
+  }
+  const base = plan(upgrades, placements);
+  assert.equal(placementProblem(base.layout), "");
+  const fourth = airportLayouts.capacityBuild(base.layout, upgrades, "gate");
+  assert.equal(fourth.id, "A04");
+  const withFourth = plan(upgrades, {...fourth.placements,
+    A04: {x: -62.1, z: -4.75, edgeId: "wall-back", seating: "compact"}});
+  assert.equal(placementProblem(withFourth.layout), "");
+  assert.equal(constructionCost(base, withFourth), 140000);
+  const fifth = airportLayouts.capacitySite(withFourth.layout, upgrades, "gate");
+  assert.equal(fifth.id, "A05");
+  assert.equal(fifth.issue, "");
+  assert.equal(constructionCost(base, fifth), 280000);
+  assert.equal(constructionCost(withFourth, fifth), 140000);
+  const restored = readPlacements(upgrades, fifth.placements);
+  assert.ok(restored);
+  const saved = plan(upgrades, restored);
+  assert.deepEqual(Array.from(saved.layout.gates, gate => gate.id), ["A01", "A02", "A03", "A04", "A05"]);
+  assert.equal(restored.A04.edgeId, "wall-back");
+  assert.equal(restored.A04.seating, "compact");
+  assert.equal(constructionCost(fifth, saved), 0);
+  const airport = createAirport(saved.layout);
+  const {fixed} = airport.scene();
+  assert.ok(airport.gates[3].taxiPath.length);
+  assert.ok(airport.gates.slice(3).every(gate => fixed.some(model => model.stationId === gate.id)));
+
+  const removed = plan(upgrades, {...saved.placements, A04: {...saved.placements.A04, removed: true}});
+  assert.ok(readPlacements(upgrades, removed.placements));
+  const rebuilt = airportLayouts.capacityBuild(removed.layout, upgrades, "gate");
+  assert.equal(rebuilt.id, "A04");
+  assert.equal(constructionCost(removed, plan(upgrades, rebuilt.placements)), 140000);
+  assert.equal(constructionCost(saved, plan(upgrades, rebuilt.placements)), 0);
+});
+
 test("the queue area keeps custom positions for plants removed from the starter layout", () => {
   const saved = {
     "plant-east-entrance": {x: -11, z: 15.8},

@@ -87,7 +87,11 @@
     sydney: {airline: 1, destination: "Sydney", passengers: 100, incomingPassengers: 61,
       services: [{number: 246, arrivalMinute: 353, takeoffMinute: 419}]},
     queenstown: {airline: 4, destination: "Queenstown", passengers: 82, incomingPassengers: 48, minSatisfaction: 90, departurePremium: 750,
-      services: [{number: 648, arrivalMinute: 174, takeoffMinute: 234}, {number: 650, arrivalMinute: 263, takeoffMinute: 323}]}
+      services: [{number: 648, arrivalMinute: 174, takeoffMinute: 234}, {number: 650, arrivalMinute: 263, takeoffMinute: 323}]},
+    cairns: {airline: 3, destination: "Cairns", passengers: 94, incomingPassengers: 57,
+      services: [{number: 536, arrivalMinute: 135, takeoffMinute: 199}, {number: 538, arrivalMinute: 374, takeoffMinute: 440}]},
+    perth: {airline: 1, destination: "Perth", passengers: 112, incomingPassengers: 70,
+      services: [{number: 284, arrivalMinute: 228, takeoffMinute: 302}, {number: 286, arrivalMinute: 456, takeoffMinute: 533}]}
   };
 
   function timetablePattern(day) {
@@ -113,10 +117,11 @@
     });
     for (const contract of contracts) {
       const {airline, destination, passengers, incomingPassengers, services} = routeContracts[contract];
+      const lead = passengers >= largeFlightCapacity ? largeFlightBoardingLeadMinutes : boardingLeadMinutes;
       departures.push(...services.map(({number, arrivalMinute, takeoffMinute}) => ({
         id: airlines[airline].code + number, destination, airline, aircraft: {airline}, contract,
         openingGate: null, passengers, incomingPassengers, arrivalAt: arrivalMinute * secondsPerMinute,
-        boardingAt: (takeoffMinute - boardingLeadMinutes) * secondsPerMinute, takeoffAt: takeoffMinute * secondsPerMinute})));
+        boardingAt: (takeoffMinute - lead) * secondsPerMinute, takeoffAt: takeoffMinute * secondsPerMinute})));
     }
     departures.sort((a, b) => a.takeoffAt - b.takeoffAt);
     const finalTakeoff = departures.at(-1).takeoffAt;
@@ -1941,11 +1946,9 @@
       : suggested ? "Passengers waited a combined " + carouselWait + " minutes for a free carousel." : "";
     for (const button of capacityButtons) {
       const type = button.dataset.capacity;
-      button.hidden = type === "gate" && Boolean(nextOpening.upgrades.gate && !nextOpening.placements?.A03?.removed);
-      if (!button.hidden) {
-        const site = terminalPlanner.capacityOption(nextOpening, type);
-        button.textContent = (site && !site.issue ? "Place " : "Make room for ") + button.dataset.facility;
-      }
+      const site = terminalPlanner.capacityOption(nextOpening, type);
+      const facility = type === "gate" && site ? "Gate " + site.id : button.dataset.facility;
+      button.textContent = (site && !site.issue ? "Place " : "Make room for ") + facility;
       const recommended = type === suggested;
       button.classList.toggle("primary", recommended);
       button.classList.toggle("secondary", !recommended);

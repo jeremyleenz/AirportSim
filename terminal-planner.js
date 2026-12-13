@@ -21,7 +21,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const capacityPanel = control("capacity-goal");
   const capacityPlace = control("capacity-place"), capacityShow = control("capacity-show");
   const capacityManual = control("capacity-manual");
-  const capacityNames = {gate: "Gate A03", security: "Security lane", checkIn: "Check-in desk", carousel: "Baggage carousel"};
+  const capacityNames = {gate: "Gate", security: "Security lane", checkIn: "Check-in desk", carousel: "Baggage carousel"};
   const capacityCache = new WeakMap();
   let capacityGoal;
   const discard = control("discard"), terminalButton = document.getElementById("planner-terminal");
@@ -239,16 +239,16 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
         ["unit-restaurant", {...offer, label: "Restaurant · Standard"}],
         ["unit-restaurant-compact", {label: "Restaurant · Compact", price: restaurantLayouts.compact.price}],
       ] : [["unit-" + type, offer]]);
-    const gates = !draft.upgrades.gate || draft.placements.A03?.removed
-      ? [["gate", {label: capacityUpgrades.gate.name, price: applied.upgrades.gate && !applied.placements.A03?.removed ? 0 : capacityUpgrades.gate.price}]] : [];
-    return [...restores, ...offers, ...gates, ...amenities, ...Object.entries(repeatableAdditions)];
+    const {id} = airportLayouts.capacityBuild(draft.layout, draft.upgrades, "gate");
+    const gate = ["gate", {label: "Gate " + id, price: applied.layout.gates.some(gate => gate.id === id) ? 0 : capacityUpgrades.gate.price}];
+    return [...restores, ...offers, gate, ...amenities, ...Object.entries(repeatableAdditions)];
   }
 
   function belongsTo(model, id, layout) {
     if (model.stationId === id) return true;
     if (layout.placements[model.stationId]) return false;
     return id === "cafe" && model.stationId === "plant-cafe" ||
-      (id.startsWith("claim-seats-") || /^A0/.test(id)) && model.stationId?.startsWith("plant-" + id.toLowerCase() + "-");
+      (id.startsWith("claim-seats-") || /^A\d+$/.test(id)) && model.stationId?.startsWith("plant-" + id.toLowerCase() + "-");
   }
 
   function modelsFrom(plan, id, attached) {
@@ -825,7 +825,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (Object.hasOwn(equipment, item.type)) return "unit-" + item.type;
     if (Object.hasOwn(repeatableAdditions, item.type)) return item.type;
     if (item.type === "partition" || item.type === "door") return item.type;
-    if (item.type === "gate" && (!draft.upgrades.gate || draft.placements.A03?.removed)) return "gate";
+    if (item.type === "gate") return "gate";
   }
 
   function duplicate() {
@@ -846,6 +846,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       const {x, z, turn = 0, seating, start, end} = copy;
       const position = start ? {...start, endX: end.x, endZ: end.z}
         : {...build.plan.placements[build.id], x, z, turn, seating};
+      if (copy.type === "gate") position.edgeId = copy.edgeId ?? airportLayouts.gateWall(draft.layout, copy)?.id;
       if (copy.type === "shop" && !copy.walkIn) delete position.walkIn;
       build.plan = plan(build.plan.upgrades, {...draft.placements, [build.id]: position});
     }
@@ -876,11 +877,12 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (goal.draft !== draft) {
       goal.draft = draft;
       goal.site = capacityOption(draft, goal.type);
-      goal.expansion = goal.type === "gate" && goal.site?.issue ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null;
+      goal.expansion = goal.type === "gate" && (!goal.site || goal.site.issue) ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null;
     }
     const {site, expansion, type} = goal;
     const ready = site && !site.issue;
-    control("capacity-name").textContent = capacityNames[type];
+    const name = type === "gate" && (site ?? expansion?.site) ? "Gate " + (site ?? expansion.site).id : capacityNames[type];
+    control("capacity-name").textContent = name;
     const setup = {
       gate: "Keep room for the lounge and aircraft stand beside the apron.",
       carousel: "Keep the belts together and leave space for the delivery chute.",
@@ -896,7 +898,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const message = control("capacity-hint");
     if (message.textContent !== hint) message.textContent = hint;
     capacityPlace.hidden = !ready;
-    capacityPlace.textContent = "Place " + capacityNames[type];
+    capacityPlace.textContent = "Place " + name;
     capacityShow.hidden = !expansion;
     capacityPlace.disabled = capacityShow.disabled = capacityManual.disabled = Boolean(busy);
   }
@@ -920,7 +922,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   function guideCapacity(opening, type) {
     const site = capacityOption(opening, type);
     capacityGoal = {type, draft, site,
-      expansion: type === "gate" && site?.issue ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null};
+      expansion: type === "gate" && (!site || site.issue) ? airportLayouts.capacityGateExpansion(draft.layout, draft.upgrades) : null};
     paint();
     showCapacityArea();
     if (capacityPlace.hidden && capacityShow.hidden) capacityManual.focus({preventScroll: true});

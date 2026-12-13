@@ -155,6 +155,7 @@ const airportLayouts = (() => {
     light: {label: "Streetlight", price: 1400}
   };
   const capacityIds = {gate: "A03", carousel: "carousel-2", checkIn: "check-in-3", security: "security-3"};
+  const additionalGateId = /^A(?:0[4-9]|[1-9]\d+)$/;
   const gateLayoutsForSeats = {standard: "Standard seating", compact: "Compact seating", open: "Open gate"};
   // Local bounds measured from the aircraft centreline. Stand markings stay full size.
   const gateLounges = {
@@ -972,7 +973,10 @@ const airportLayouts = (() => {
     const geometry = proposed.issue ? wingGeometry(core, {}) : proposed;
     const {footprint, edges: exterior, wings} = geometry;
     const perimeter = exteriorPerimeter(exterior);
-    const gateEntries = layout.gates.filter(available).map(gate => ({seating: "standard", turn: 0, ...located(gate)}));
+    const additionalGates = Object.keys(placements).filter(id => additionalGateId.test(id))
+      .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map(id => ({id}));
+    const gateEntries = [...layout.gates, ...additionalGates].filter(available)
+      .map(gate => ({seating: "standard", turn: 0, ...located(gate)}));
     const originalTaxiway = airfield.taxiwayZ + backShift;
     const runwayX = placements.runway?.x ?? 0;
     // Older taxiway saves stored the centre of the paved area, which could stretch to a new gate.
@@ -2300,7 +2304,8 @@ const airportLayouts = (() => {
         if (Number.isFinite(position.anchor)) placements[id].anchor = position.anchor;
         continue;
       }
-      if (!ids.has(id) && !builtUnit.test(id) && !dividerId.test(id) && !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
+      if (!ids.has(id) && !additionalGateId.test(id) && !builtUnit.test(id) && !dividerId.test(id) &&
+          !sceneryId.test(id) && !drawn.test(id) && !doorId.test(id) && !floorId.test(id)) continue;
       if (!Number.isFinite(position?.x) || !Number.isFinite(position.z)) return undefined;
       placements[id] = {x: position.x, z: position.z};
       if (Object.hasOwn(accessDoorSpecs, id)) {
@@ -2323,7 +2328,7 @@ const airportLayouts = (() => {
       }
       if (Number.isInteger(position.turn) && position.turn >= 0 && position.turn < 4) placements[id].turn = position.turn;
       // Before gates could change walls, only the desk rotated on the original apron.
-      if (/^A0[1-3]$/.test(id) && typeof position.edgeId === "string") placements[id].edgeId = position.edgeId;
+      if ((/^A0[1-3]$/.test(id) || additionalGateId.test(id)) && typeof position.edgeId === "string") placements[id].edgeId = position.edgeId;
       if (/^A0[1-3]$/.test(id) && !position.edgeId && position.z === starter.airfield.standZ && position.turn) placements[id].turn = 0;
       const sizes = id === "cafe" ? cafeLayouts : type === "restaurant" ? restaurantLayouts : gateLayoutsForSeats;
       if (Object.hasOwn(sizes, position.seating)) placements[id].seating = position.seating;
@@ -2353,10 +2358,17 @@ const airportLayouts = (() => {
   function capacityBuild(layout, purchased, type) {
     const old = layout.placements;
     if (type === "gate") {
-      const id = capacityIds.gate;
-      if (purchased.gate && !old[id]?.removed) return null;
-      const gate = purchased.gate ? {...old[id], removed: false} : {x: 25, z: starter.airfield.standZ, standalone: true};
-      return {id, upgrades: {...purchased, gate: upgrades.gate.site.id}, placements: {...old, [id]: gate}};
+      const first = capacityIds.gate;
+      const pose = {x: 25, z: starter.airfield.standZ};
+      if (!purchased.gate || old[first]?.removed) {
+        const gate = purchased.gate ? {...old[first], removed: false} : {...pose, standalone: true};
+        return {id: first, upgrades: {...purchased, gate: upgrades.gate.site.id}, placements: {...old, [first]: gate}};
+      }
+      let number = 4;
+      const idAt = number => "A" + String(number).padStart(2, "0");
+      while (old[idAt(number)] && !old[idAt(number)].removed) number++;
+      const id = idAt(number);
+      return {id, upgrades: purchased, placements: {...old, [id]: {...(old[id] ?? pose), removed: false}}};
     }
     let number = 1;
     const prefix = "unit-" + type + "-";
@@ -2550,9 +2562,14 @@ const airportLayouts = (() => {
         const distance = Math.min(step, available);
         const x = Number((wall.x + direction * distance).toFixed(3));
         const expanded = withUpgrades(purchased, {placements: movePlacement(layout, wall, {x, z: wall.z})});
-        const edge = perimeterWall(expanded, id);
-        const site = edge && !expanded.wingProblem && capacitySite(expanded, purchased, "gate", edge);
-        if (site && !site.issue) return {site, wall, distance};
+        if (!expanded.wingProblem) {
+          // A wider end can make room on the long apron wall as well as on the end itself.
+          for (const edgeId of [id, "wall-back"]) {
+            const edge = perimeterWall(expanded, edgeId);
+            const site = edge && capacitySite(expanded, purchased, "gate", edge);
+            if (site && !site.issue) return {site, wall, distance};
+          }
+        }
         if (distance >= available) break;
       }
     }
@@ -2583,11 +2600,13 @@ const airportLayouts = (() => {
     }
     const existingFloor = withUpgrades(draft.upgrades, {placements: existingFootprint}).footprint;
     const expansion = draft.layout.footprint.reduce((cost, part) => cost + newlyCoveredArea(part, existingFloor) * 220, 0);
+    const additionalGates = draft.layout.gates.filter(({id}) => additionalGateId.test(id) &&
+      !applied.layout.gates.some(gate => gate.id === id)).length;
     const purchases = Object.keys(draft.upgrades).reduce((cost, type) => {
       const id = capacityIds[type];
       const rebuilt = applied.placements[id]?.removed && !draft.placements[id]?.removed;
       return cost + (!applied.upgrades[type] || rebuilt ? upgrades[type].price : 0);
-    }, 0);
+    }, additionalGates * upgrades.gate.price);
     const amenities = Object.entries(draft.placements).reduce((cost, [id, position]) => {
       const item = catalogueUnit(id) ?? layoutAdditions[id];
       if (!item || position.removed) return cost;

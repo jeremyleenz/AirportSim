@@ -30,9 +30,9 @@ Applying the layout saves the updated treasury and facility placements. New faci
 
 ## 4. Add a third gate and the first route contracts (complete for MVP)
 
-Gate A03 costs $140,000 and can be placed on an exterior wall with room for the lounge and aircraft stand. Players can extend the terminal themselves to make room for overlapping turnarounds. The 12-flight base timetable stays available.
+Each additional gate costs $140,000 and can be placed on an exterior wall with room for the lounge and aircraft stand. Players can extend the terminal themselves to make room for overlapping turnarounds. The 12-flight base timetable stays available.
 
-Players can sign routes independently between shifts. Pacific Link adds a late-morning Christchurch turnaround, Kōwhai Air offers two flights each to Canberra and Queenstown, Pacific Atlas adds two late-day Gold Coast turnarounds, and Southern Arc adds a Sydney turnaround during the afternoon peak. Each preview shows flight times, daily passenger and baggage volumes, and potential earnings. Signing all five brings the schedule to 20 daily departures. Contracts are saved alongside purchases and can be ended between shifts.
+Players can sign routes independently between shifts. Pacific Link adds a Christchurch turnaround, Kōwhai Air offers two flights each to Canberra and Queenstown, Pacific Atlas adds two Gold Coast turnarounds, Northreach offers two Cairns turnarounds, and Southern Arc offers one Sydney and two Perth turnarounds. Each preview shows flight times, daily passenger and baggage volumes, and potential earnings. Signing all seven brings the schedule to 24 daily departures. Contracts are saved alongside purchases and can be ended between shifts.
 
 New Queenstown signings require at least 90% average passenger satisfaction across the last three completed shifts. The route pays a $750 premium per completed departure. The offer shows the requirement, the player's rolling average, and the reason when signing is locked.
 
