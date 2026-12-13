@@ -103,12 +103,12 @@ const airportLayouts = (() => {
   };
   const currentGateLayoutRevision = 5;
   const layoutAdditions = {
-    "extra-seating-1": {type: "seating", label: "Shared bench", price: 4500},
-    "extra-seating-2": {type: "seating", label: "Shared bench", price: 4500},
+    "extra-seating-1": {type: "seating", label: "Shared bench", price: 3300},
+    "extra-seating-2": {type: "seating", label: "Shared bench", price: 3300},
     "extra-cafe-1": {type: "cafe", label: "Café table", price: 3500},
     "extra-cafe-2": {type: "cafe", label: "Café table", price: 3500},
-    "retail-kiosk": {type: "shop", label: "Retail kiosk", price: 18000},
-    "extra-restrooms": {type: "toilets", label: "Two-stall restroom", price: 24000}
+    "retail-kiosk": {type: "shop", label: "Retail kiosk", price: 7500},
+    "extra-restrooms": {type: "toilets", label: "Two-stall restroom", price: 13000}
   };
   const repeatableAdditions = {
     plant: {label: "Potted plant", price: 650}, tree: {label: "Tree", price: 900},
@@ -128,10 +128,10 @@ const airportLayouts = (() => {
   };
   const diningTables = (columns, rows) => rows.flatMap(z => columns.map(x => ({x, z})));
   const restaurantLayouts = {
-    standard: {width: cafeLayouts.standard.width, depth: cafeLayouts.standard.depth, price: 52000,
+    standard: {width: cafeLayouts.standard.width, depth: cafeLayouts.standard.depth, price: 19500,
       tables: diningTables([-6.65, -2.25, 2.25, 6.65], [-.65, 1.92]),
       counter: {x: 0, z: -2.84, width: 14.6, depth: 1.42}},
-    compact: {width: cafeLayouts.compact.width, depth: cafeLayouts.compact.depth, price: 38000,
+    compact: {width: cafeLayouts.compact.width, depth: cafeLayouts.compact.depth, price: 13000,
       tables: diningTables([-2.55, 2.55], [-.65, 1.92]),
       counter: {x: 0, z: -2.84, width: 7.6, depth: 1.42}}
   };
@@ -755,17 +755,17 @@ const airportLayouts = (() => {
       site: {id: "east-concourse"}
     },
     carousel: {
-      price: 115000,
+      price: 85000,
       site: {id: "near-exit", x: carouselX, z: 25.05},
       legacySite: {id: "near-belt", x: carouselX, z: 24.35}
     },
     security: {
-      price: 120000,
+      price: 80000,
       site: {id: "west", bankXs: [middleLaneX, rightLaneX, leftLaneX]},
       legacySite: {id: "middle", bankXs: [leftLaneX, rightLaneX, middleLaneX]}
     },
     checkIn: {
-      price: 110000,
+      price: 65000,
       site: {id: "middle", bankXs: [leftDeskX, rightDeskX, middleDeskX]},
       legacySite: {id: "near-security", bankXs: [middleDeskX, rightDeskX, leftDeskX]}
     }
@@ -777,10 +777,10 @@ const airportLayouts = (() => {
     security: {label: "Security lane", price: upgrades.security.price},
     carousel: {label: "Baggage carousel", price: upgrades.carousel.price},
     seating: layoutAdditions["extra-seating-1"], cafe: layoutAdditions["extra-cafe-1"],
-    shop: layoutAdditions["retail-kiosk"], stall: {label: "Restroom stall", price: 12000},
-    wideStall: {type: "stall", label: "Wide toilet stall", price: 16000, roomSize: 3.2},
-    gifts: {type: "shop", label: "Gift shop", price: 21000},
-    books: {type: "shop", label: "Bookshop", price: 19500},
+    shop: layoutAdditions["retail-kiosk"], stall: {label: "Restroom stall", price: 7000},
+    wideStall: {type: "stall", label: "Wide toilet stall", price: 9000, roomSize: 3.2},
+    gifts: {type: "shop", label: "Gift shop", price: 5000},
+    books: {type: "shop", label: "Bookshop", price: 7000},
     restaurant: {label: "Restaurant", price: restaurantLayouts.standard.price},
     chair: {type: "fixture", label: "Single seat", price: 1250, width: .9, depth: .95, approach: .72},
     basin: {type: "fixture", label: "Washbasin", price: 1800, width: 1.2, depth: .8, approach: .78},
@@ -1819,7 +1819,7 @@ const airportLayouts = (() => {
         .map(({x, z}) => point(x, z)).filter(open);
       return lanes.length ? lanes : publicEntrances();
     }
-    return {contains, open, route, routesFrom, point, publicEntrances, entranceLanes};
+    return {contains, open, route, routesFrom, point, publicEntrances, entranceLanes, direct: clearWalk};
   }
 
   function securityProblem(layout, onBypass) {
@@ -2462,15 +2462,30 @@ const airportLayouts = (() => {
     return null;
   }
 
+  function newlyCoveredArea(rect, existing) {
+    return Math.max(0, rectArea(rect) - existing.reduce((sum, part) => sum + intersectionArea(rect, part), 0));
+  }
+
+  function visibleFinishes(layout) {
+    const visible = [];
+    // Later patches are rendered on top. Each visible rectangle is counted once.
+    for (let i = layout.floors.length - 1; i >= 0; i--) {
+      const {x, z, endX, endZ, material} = layout.floors[i];
+      const rect = {left: x, right: endX, back: z, front: endZ, material};
+      visible.push(...visible.reduce((pieces, covered) => pieces.flatMap(part => uncoveredFloor(part, covered)), [rect]));
+    }
+    return visible;
+  }
+
   function constructionCost(applied, draft) {
-    const area = layout => layout.footprint.reduce((sum, part) => sum + rectArea(part), 0);
     const existingFootprint = {...applied.placements};
     if (draft.placements.A03?.standalone) existingFootprint.A03 = draft.placements.A03;
     else if (draft.upgrades.gate && !applied.upgrades.gate && existingFootprint["wall-east"]) {
       const extension = existingFootprint["wall-east"].x - applied.layout.baseline.right;
       existingFootprint["wall-east"] = {...existingFootprint["wall-east"], x: draft.layout.baseline.right + extension};
     }
-    const expansion = Math.max(0, area(draft.layout) - area(withUpgrades(draft.upgrades, {placements: existingFootprint}))) * 220;
+    const existingFloor = withUpgrades(draft.upgrades, {placements: existingFootprint}).footprint;
+    const expansion = draft.layout.footprint.reduce((cost, part) => cost + newlyCoveredArea(part, existingFloor) * 220, 0);
     const purchases = Object.keys(draft.upgrades).reduce((cost, type) => {
       const id = capacityIds[type];
       const rebuilt = applied.placements[id]?.removed && !draft.placements[id]?.removed;
@@ -2481,8 +2496,9 @@ const airportLayouts = (() => {
       if (!item || position.removed) return cost;
       const old = applied.placements[id];
       if (item.type === "restaurant") {
-        const price = seat => (restaurantLayouts[seat] ?? originalRestaurant).price;
-        return cost + Math.max(0, price(position.seating) - (old && !old.removed ? price(old.seating) : 0));
+        const price = (restaurantLayouts[position.seating] ?? restaurantLayouts.compact).price;
+        const previous = old && !old.removed ? (restaurantLayouts[old.seating] ?? originalRestaurant).price : 0;
+        return cost + Math.max(0, price - previous);
       }
       return cost + (!old || old.removed ? item.price : 0);
     }, 0);
@@ -2510,27 +2526,32 @@ const airportLayouts = (() => {
       return cost + Math.round(Math.max(0, added) * 180);
     }, 0);
     const previousItems = planningItems(applied.layout);
+    const nextItems = planningItems(draft.layout);
     const structural = ["wall-screening", "wall-screened", "runway", "taxiway", "taxi-link-west", "taxi-link-east", "road"].reduce((cost, id) => {
       const previous = previousItems.find(item => item.id === id);
+      const next = nextItems.find(item => item.id === id);
       const rates = {runway: 18000, taxiway: 9000, road: 5000, "taxi-link-west": 4000, "taxi-link-east": 4000};
       // The floor price covers following the wall. Only charge separately for an independent move.
       const edge = id === "road" ? "front" : ["runway", "taxiway"].includes(id) ? "back" : null;
       const shift = edge ? draft.layout.terminal[edge] - applied.layout.terminal[edge] : 0;
       const position = draft.placements[id];
+      const previousPosition = applied.placements[id];
       const link = previous?.type === "taxiLink";
       const previousX = (previous?.local ?? previous)?.x - (link ? applied.layout.airfield.runwayX : 0);
+      const previousZ = previousPosition?.z ?? (previous?.local ?? previous)?.z;
+      const actualZ = (next?.local ?? next)?.z;
       const xCanMove = link || id === "road" || id === "runway" || (id === "taxiway" && position?.longitudinal);
       const moved = previous && position && position.endX === undefined && !position.removed &&
         ((["runway", "road"].includes(id) && (position.turn ?? 0) !== (previous.turn ?? 0)) ||
-          (!link && Math.abs(position.z - (previous.local ?? previous).z - shift) > 1e-8) ||
+          (!link && Math.abs(position.z - previousZ - shift) > 1e-8 &&
+            Math.abs(actualZ - (previous.local ?? previous).z) > 1e-8) ||
           (xCanMove && Math.abs(position.x - previousX) > 1e-8));
       return cost + (moved ? rates[id] ?? 2500 : 0);
     }, 0);
     const doors = draft.layout.doors.filter(door => !applied.layout.doors.some(old => old.id === door.id)).length * 900;
-    const floors = draft.layout.floors.reduce((sum, patch) => {
-      if (applied.layout.floors.some(old => ["x", "z", "endX", "endZ", "material"].every(key => old[key] === patch[key]))) return sum;
-      return sum + (patch.endX - patch.x) * (patch.endZ - patch.z) * finishes[patch.material].price;
-    }, 0);
+    const previousFinishes = visibleFinishes(applied.layout);
+    const floors = visibleFinishes(draft.layout).reduce((sum, patch) =>
+      sum + newlyCoveredArea(patch, previousFinishes.filter(old => old.material === patch.material)) * finishes[patch.material].price, 0);
     return Math.round(doors + floors + expansion + purchases + amenities + landscaping + partitions + structural);
   }
 

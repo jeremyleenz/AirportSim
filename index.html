@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=78">
+  <link rel="stylesheet" href="styles.css?v=79">
   <script defer src="renderer.js?v=7"></script>
-  <script defer src="layout.js?v=63"></script>
-  <script defer src="airport.js?v=73"></script>
-  <script defer src="passengers.js?v=70"></script>
+  <script defer src="layout.js?v=65"></script>
+  <script defer src="airport.js?v=74"></script>
+  <script defer src="passengers.js?v=71"></script>
   <script defer src="baggage.js?v=27"></script>
   <script defer src="terminal-planner.js?v=51"></script>
-  <script defer src="game.js?v=136"></script>
+  <script defer src="game.js?v=137"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -373,6 +373,10 @@
         </div>
       </section>
       <div id="report-delays" class="flow-stats"></div>
+      <section id="report-amenities" aria-labelledby="report-amenities-title" hidden>
+        <h3 id="report-amenities-title">Amenities and satisfaction</h3>
+        <div id="report-amenity-stats" class="flow-stats"></div>
+      </section>
       <div id="report-overnight-arrivals" hidden></div>
       <p id="report-overnight" class="detail-copy"></p>
       <section id="report-baggage" aria-labelledby="report-baggage-title">
@@ -380,6 +384,11 @@
         <div id="report-baggage-waits" class="flow-stats"></div>
       </section>
       <div id="report-finances" class="flow-stats"></div>
+      <table id="report-concessions" class="report-flights" hidden>
+        <caption>Concessions</caption>
+        <thead><tr><th scope="col">Venue</th><th scope="col">Purchases</th><th scope="col">Sales</th><th scope="col">Costs</th><th scope="col">Net</th></tr></thead>
+        <tbody id="report-concession-venues"></tbody>
+      </table>
       <table class="report-flights">
         <caption>Departure results</caption>
         <thead><tr><th scope="col">Flight</th><th scope="col">Due</th><th scope="col">Takeoff</th><th scope="col">Left behind</th></tr></thead>

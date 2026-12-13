@@ -74,14 +74,9 @@ Measure passenger satisfaction across the whole shift using queue waits, departu
 
 ## 7. Add richer amenities
 
-Passengers already use the café, shared seating, and toilets. Future upgrades give players more control over amenity capacity and placement and make the effects visible during a shift.
+Screened passengers can make purchases at the café, restaurants and shops when they have time before boarding. The shift report records visits, purchases, sales, costs and net earnings for each venue. Completed visits, seating, restroom availability and décor visible along passenger routes contribute to satisfaction.
 
-Use the placeable shops and restaurants to test passenger spending and concession revenue.
-
-- **Restaurants** once the spending model supports a fuller food and drink service.
-- **Additional shared seating** once passenger satisfaction has a clear effect on gameplay. Let players place seats in accessible waiting areas and see where passengers use them.
-- **Additional toilets** once restroom availability has a clear effect on the passenger experience.
-- **Travelators** once walking distances can affect whether passengers reach their gates on time.
+- **Travelators.** Add placeable straight sections for long concourses once walking time regularly affects boarding. Let players choose the direction and leave a parallel walking route. Compare time saved against construction and operating costs.
 
 ## Longer-term ideas
 

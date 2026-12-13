@@ -104,9 +104,40 @@ test("the draft charges only for construction since the last applied layout", ()
 
   const withDesk = plan({}, {...placements, "unit-checkIn-1": {x: -36.15, z: 20.25}});
   assert.equal(placementProblem(withDesk.layout), "");
-  assert.equal(constructionCost(expanded, withDesk), 110000);
+  assert.equal(constructionCost(expanded, withDesk), 65000);
   const freeMove = plan({}, move({}, {}, "check-in-1", {x: 2.85}));
   assert.equal(constructionCost(applied, freeMove), 0);
+});
+
+test("additional floor and matching finishes charge only for newly covered space", () => {
+  const start = {x: 0, z: 15}, end = {x: 10, z: 20};
+  const base = plan({}, airportLayouts.drawRoom(plan({}, {}).layout, start, end, "tile").placements);
+  const extension = {x: 15, z: 20};
+  const enlarged = plan({}, airportLayouts.drawRoom(base.layout, start, extension, "tile").placements);
+  const replaced = plan({}, airportLayouts.drawRoom(base.layout, start, extension, "oak").placements);
+  assert.equal(constructionCost(base, enlarged), 25 * 35);
+  assert.equal(constructionCost(base, replaced), 75 * 55);
+  const firstWing = plan({}, {"wing-1": {parent: "wall-front", from: -34, to: -24, depth: 8}});
+  const relocated = plan({}, {"wing-1": {parent: "wall-front", from: 15, to: 25, depth: 8}});
+  assert.equal(placementProblem(firstWing.layout), "");
+  assert.equal(placementProblem(relocated.layout), "");
+  assert.equal(constructionCost(firstWing, relocated), 80 * 220);
+  assert.equal(constructionCost(firstWing, plan({}, {})), 0);
+});
+
+test("a road automatically displaced by a wing is billed only for an independent move", () => {
+  const placements = {"wing-1": {parent: "wall-front", from: -34, to: -15, depth: 13},
+    road: {x: 0, z: 38.2}, parking: {x: -26.5, z: 49}};
+  const base = plan({}, placements);
+  assert.ok(base.layout.wingRoadShift > 0);
+  assert.equal(placementProblem(base.layout), "");
+  assert.equal(constructionCost(base, base), 0);
+  const furniture = plan({}, {...placements, "unit-chair-1": {x: -12.5, z: 17.5}});
+  assert.equal(placementProblem(furniture.layout), "");
+  assert.equal(constructionCost(base, furniture), 1250);
+  const moved = plan({}, {...placements, road: {x: 0, z: 56}, parking: {x: -26.5, z: 68.5}});
+  assert.equal(placementProblem(moved.layout), "");
+  assert.equal(constructionCost(base, moved), 5000);
 });
 
 test("the capacity guide finds a usable site and previews a gate expansion without editing the layout", () => {
@@ -116,7 +147,7 @@ test("the capacity guide finds a usable site and previews a gate expansion witho
   assert.equal(desk.item.turn, 0);
   assert.equal(desk.item.z, base.layout.checkIn.deskZ);
   assert.equal(desk.item.x, 10.65);
-  assert.equal(constructionCost(base, desk), 110000);
+  assert.equal(constructionCost(base, desk), 65000);
   const lane = airportLayouts.capacitySite(base.layout, {}, "security");
   assert.equal(lane.issue, "");
   assert.equal(lane.item.turn, 0);
@@ -681,7 +712,10 @@ test("a draft can be emptied and rebuilt without starter rooms, desks or lanes",
   assert.match(placementProblem(layout), /without screening/);
   assert.equal(layout.checkIn.banks.length, 2);
   assert.equal(layout.security.banks[0].z, 17);
-  assert.equal(constructionCost(plan({}, empty), plan({}, saved)), 2 * 110000 + 120000 + 115000 + 4500 + 12000 + 18000 + 3500);
+  const {equipment} = airportLayouts;
+  assert.equal(constructionCost(plan({}, empty), plan({}, saved)),
+    2 * equipment.checkIn.price + equipment.security.price + equipment.carousel.price + equipment.seating.price +
+    equipment.stall.price + equipment.shop.price + equipment.cafe.price);
   const passengers = createPassengerFlow(createAirport(layout));
   const flow = passengers.create();
   const flight = {manifest: passengers.manifest(12, 0, 4), gate: 0, stage: "boarding", boardingAt: 0};
@@ -874,7 +908,7 @@ test("larger shops and restaurants save their footprints and serve reachable scr
   assert.deepEqual(JSON.parse(JSON.stringify(restored)), placements);
   const built = plan({}, restored);
   assert.equal(placementProblem(built.layout), "");
-  assert.equal(constructionCost(plan({}, expansion), built), 18000 + 19500 + 21000 + 38000);
+  assert.equal(constructionCost(plan({}, expansion), built), 7500 + 7000 + 5000 + 13000);
   const venues = [...built.layout.shops, ...built.layout.restaurants];
   const airport = createAirport(built.layout);
   const models = airport.terminalScene();
@@ -899,10 +933,85 @@ test("larger shops and restaurants save their footprints and serve reachable scr
   assert.equal(person.spot?.venueId, "unit-restaurant-1");
   assert.equal(person.zone, "cafe");
   assert.ok(person.seated);
+  const restaurant = passengers.concessionReport(flow, 21, 3.4).venues.find(({id}) => id === "unit-restaurant-1");
+  assert.equal(restaurant.visits, 1);
+  assert.equal(restaurant.purchases, 1);
+  assert.ok(restaurant.sales > restaurant.costs);
   flight.stage = "boarding";
   for (let tick = 211; tick <= 2400; tick++) passengers.advance([flight], flow, tick / 10, .1, () => {});
   assert.equal(person.zone, "boarded");
   assert.ok(flow.cafe.every(spot => !spot.owner));
+});
+
+test("concession sales require a completed visit and are limited to one purchase per category", () => {
+  const airport = createAirport(withUpgrades({}, {placements: {
+    "wall-west": {x: -72, z: 18},
+    "retail-kiosk": {x: -64.2, z: 22.4, walkIn: true},
+    "unit-books-1": {x: -52.2, z: 12.5, walkIn: true}
+  }}));
+  const passengers = createPassengerFlow(airport);
+  const flow = passengers.create();
+  const person = passengers.manifest(1, 0, 0)[0];
+  const flight = {manifest: [person], gate: 0, stage: "parked", boardingAt: 600};
+  const advance = now => passengers.advance([flight], flow, now, .1, () => {});
+  const report = (id, now) => passengers.concessionReport(flow, now, 3.4).venues.find(row => row.id === id);
+  function enter(id, now) {
+    if (person.spot) person.spot.owner = null;
+    const spot = flow.cafe.find(seat => seat.venueId === id && seat.airside);
+    assert.ok(spot, id);
+    spot.owner = person;
+    Object.assign(person, {zone: "concourse", spot, position: spot.position,
+      route: {points: [spot.position], index: 0, zone: "cafe"}, cafeUntil: 500, cafeAt: 900});
+    advance(now);
+  }
+  enter("retail-kiosk", 1);
+  assert.equal(report("retail-kiosk", 1).visits, 1);
+  assert.equal(report("retail-kiosk", 1).purchases, 0);
+  advance(7);
+  advance(8);
+  assert.equal(report("retail-kiosk", 8).purchases, 1);
+  enter("unit-books-1", 12);
+  advance(19);
+  assert.equal(report("unit-books-1", 19).visits, 1);
+  assert.equal(report("unit-books-1", 19).purchases, 0);
+  enter("cafe", 20);
+  flight.stage = "boarding";
+  advance(21);
+  advance(26);
+  assert.equal(report("cafe", 26).visits, 1);
+  assert.equal(report("cafe", 26).purchases, 0);
+  assert.equal(passengers.concessionReport(flow, 26, 3.4).sales, report("retail-kiosk", 26).sales);
+});
+
+test("seating, visible sculptures, and restroom access affect the amenity report through passenger use", () => {
+  const layout = withUpgrades({}, {placements: {
+    "unit-chair-1": {x: -35, z: 17.5}, "unit-sculpture-1": {x: -32, z: 17.5}
+  }});
+  assert.equal(placementProblem(layout), "");
+  const airport = createAirport({...layout, landscape: []});
+  const passengers = createPassengerFlow(airport), flow = passengers.create();
+  const seat = flow.sharedSeats.find(spot => spot.id === "unit-chair-1");
+  const person = passengers.manifest(1, 0, 0)[0];
+  const flight = {id: "QA100", stage: "scheduled", gate: null, manifest: [person]};
+  const restrooms = flow.restrooms;
+  flow.restrooms = [];
+  Object.assign(person, {zone: "sharedSeats", seated: true, position: seat.position, spot: seat, restroomAt: 0, cafeAt: Infinity});
+  seat.owner = person;
+  for (const now of [1, 3, 9, 10]) passengers.advance([flight], flow, now, .1, () => {});
+  const waiting = passengers.amenityReport(flow);
+  assert.equal(waiting.seating, 1);
+  assert.equal(waiting.decor, 1);
+  assert.equal(waiting.restroomRequests, 1);
+  assert.equal(waiting.restroomGuests, 0);
+  assert.ok(waiting.points > 0);
+
+  const stall = restrooms[0];
+  Object.assign(person, {zone: "restroom", position: stall.position,
+    restroomVisit: {stall, leaveAt: 12, exit: stall.entryPath.slice().reverse()}});
+  passengers.advance([flight], flow, 12, .1, () => {});
+  const served = passengers.amenityReport(flow);
+  assert.equal(served.restroomGuests, 1);
+  assert.equal(served.restroomRequests, 1);
 });
 
 test("restaurant sizes match the café and preserve already-placed restaurants", () => {
@@ -913,7 +1022,7 @@ test("restaurant sizes match the café and preserve already-placed restaurants",
   const original = plan({}, readPlacements({}, legacy));
   assert.equal(original.layout.restaurants[0].width, 10.2);
   assert.equal(original.layout.restaurants[0].depth, 7.2);
-  for (const [seating, seats, price] of [["standard", 16, 52000], ["compact", 8, 38000]]) {
+  for (const [seating, seats, price] of [["standard", 16, 19500], ["compact", 8, 13000]]) {
     const placed = move({}, legacy, id, {seating});
     const loaded = plan({}, readPlacements({}, placed));
     assert.equal(placementProblem(loaded.layout), "");
@@ -921,11 +1030,14 @@ test("restaurant sizes match the café and preserve already-placed restaurants",
     assert.equal(loaded.layout.restaurants[0].width, width);
     assert.equal(loaded.layout.restaurants[0].depth, depth);
     assert.equal(constructionCost(base, loaded), price);
-    assert.equal(constructionCost(original, loaded), price - 38000);
+    assert.equal(constructionCost(original, loaded), 0);
     const airport = createAirport(loaded.layout);
     assert.equal(airport.terminalPaths.cafeSeats.filter(spot => spot.venueId === id && spot.airside).length, seats);
     assert.ok(airport.terminalScene().some(object => object.stationId === id));
   }
+  const compact = plan({}, move({}, legacy, id, {seating: "compact"}));
+  const standard = plan({}, move({}, compact.placements, id, {seating: "standard"}));
+  assert.equal(constructionCost(compact, standard), 6500);
   const snug = move({}, legacy, id, {x: -66.45, seating: "compact"});
   assert.equal(placementProblem(plan({}, snug).layout), "");
   const tooWide = move({}, snug, id, {seating: "standard"});

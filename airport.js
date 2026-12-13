@@ -150,11 +150,31 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const toiletBowlOffset = .76;
   const toiletSeatHeight = .30;
   const {sharedBenches, cafe, cafeTables, restrooms, seatingNook, shops, restaurants} = layout;
+  const decorations = [
+    ...layout.landscape.map(({x, z, scale = 1}) => ({x, z, clearance: scale * .8})),
+    ...layout.fixtures.filter(({variant}) => ["sign", "wcSign", "planter", "sculpture", "bin"].includes(variant))
+      .map(({x, z, width, depth}) => ({x, z, clearance: Math.hypot(width, depth) / 2 + .05}))
+  ];
+  const concessions = [
+    ...(!cafe.removed ? [{id: cafe.id, label: "Café", kind: "cafe"}] : []),
+    ...shops.map(({id, label, variant}) => ({id, label, kind: variant})),
+    ...restaurants.map(({id, label, seating}) => ({id, label, kind: seating === "standard" ? "restaurant" : "compactRestaurant"}))
+  ];
+  const venueCounts = new Map();
+  for (const venue of concessions) venueCounts.set(venue.label, (venueCounts.get(venue.label) ?? 0) + 1);
+  const venueNumbers = new Map();
+  for (const venue of concessions) {
+    const {label} = venue;
+    if (venueCounts.get(label) === 1) continue;
+    const number = (venueNumbers.get(label) ?? 0) + 1;
+    venueNumbers.set(label, number);
+    venue.label += " " + number;
+  }
   const cafeSign = localPoint(cafe, 0, -3.85);
   const cafeLabel = cafe.removed ? null : [cafeSign.x, 1.84, cafeSign.z];
   const restaurantLabels = restaurants.map(restaurant => {
     const {x, z} = localPoint(restaurant, 0, -restaurant.depth / 2 + .18);
-    return {id: restaurant.id, x, z};
+    return {id: restaurant.id, x, z, label: concessions.find(venue => venue.id === restaurant.id).label};
   });
   const restroomStalls = layout.restroomStalls.map(({id, x, frontZ, roomSize, aisleX, approachZ, doorZ, turn, outside, aisleTurnX}) => {
     const inside = (dz, height = floor) => {
@@ -196,7 +216,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
   const sharedSeats = sharedBenches.flatMap(({x, z, turn = 0, aisleX = x - 1.95}) => benchSeats(x, z, 0, aisleX, turn));
   const chairs = layout.fixtures.filter(item => item.variant === "chair");
   const looseTables = cafeTables.filter(table => !table.parent);
-  const screened = chairs.length || looseTables.length || shops.some(shop => shop.walkIn) || restaurants.length
+  const screened = chairs.length || looseTables.length || concessions.length
     ? airportLayouts.walkingMap(layout, {screeningClosed: true}) : null;
   const gateDoors = gates.map(gate => gatePoint(gate, gateDoor, gateBack + .4));
   const walksFromGate = screened ? gateDoors.map(door => screened.routesFrom(door)) : [];
@@ -270,6 +290,13 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     });
   }
 
+  function cafeAccess(spot) {
+    const [x, , z] = spot.position;
+    const seat = [x, floor, z];
+    const airsideGates = screened.open(seat) ? walksFromGate.flatMap((route, gate) => route(seat).length ? [gate] : []) : [];
+    return {...spot, venueId: spot.venueId ?? cafe.id, airside: airsideGates.length > 0, airsideGates};
+  }
+
   const cafeSeats = cafeTables.filter(table => table.parent).flatMap(table => [-1, 1].map(side => {
     const {turn = 0} = table;
     const seat = tableSeat(table, side);
@@ -281,7 +308,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       return {...seat, access: [[aisle.x, floor, seat.position[2]], [aisle.x, floor, endZ], [aisle.x, floor, 17.7]]};
     }
     return {...seat, aisleZ: aisle.z, doorX: aisle.x};
-  })).concat(extraCafeSeats, shops.flatMap(shop => {
+  })).concat(extraCafeSeats).map(cafeAccess).concat(shops.flatMap(shop => {
     if (shop.walkIn) return venueSpots(shop, [{x: .68, z: -.8, angle: Math.PI, seated: false},
       {x: 1.08, z: .64, angle: Math.PI / 2, seated: false}]);
     const {id, x, z, turn = 0} = shop;
@@ -289,8 +316,8 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
       const [dx, dz] = rotateOffset(offset, 1.5, turn);
       const [ax, az] = rotateOffset(offset, 2.05, turn);
       const aisleX = turn === 2 ? x - 2.25 : x + ax;
-      return {position: [x + dx, floor, z + dz], angle: Math.PI + turn * Math.PI / 2, seated: false, venueId: id,
-        access: [[x + ax, floor, z + az], [aisleX, floor, z + az], [aisleX, floor, 17.55]]};
+      return cafeAccess({position: [x + dx, floor, z + dz], angle: Math.PI + turn * Math.PI / 2, seated: false, venueId: id,
+        access: [[x + ax, floor, z + az], [aisleX, floor, z + az], [aisleX, floor, 17.55]]});
     });
   }), restaurants.flatMap(restaurant => venueSpots(restaurant, restaurant.tables.flatMap(({x, z}) => [-1, 1].map(side =>
     ({x: x + side * .9, z, angle: -side * Math.PI / 2, seated: true, visitDuration: 38}))))));
@@ -1731,6 +1758,7 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
 
   const terminalPaths = {
     queueRows, queueSpacing, bridgePath, boardingPath, boardingExit: bridgePath, arrivalPath, gatePoint, loungeSeats, sharedSeats, cafeSeats,
+    concessions, decorations,
     cafeDoorX, cafeLabel, restaurantLabels, entrance, airsideExit, screenedWalkingMap: screened,
     restroomStalls,
     restroomLabel: restroomStalls[0] ? [restroomStalls[0].position[0], floor + 2.6, restroomStalls[0].position[2]] : null,

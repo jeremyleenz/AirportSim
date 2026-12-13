@@ -466,9 +466,9 @@
       createLabel("ENTRANCE", entryLabel.x, 1.1, entryLabel.z, "entrance"),
       createLabel("ARRIVALS EXIT", exitLabel.x, 1.2, exitLabel.z),
       createLabel("BAGGAGE CLAIM", ...airport.baggageClaim.label, "baggageClaim"),
-      ...(airport.terminalPaths.cafeLabel ? [createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe")] : []),
-      ...airport.terminalPaths.restaurantLabels.map(({id, x, z}) => ({
-        ...createLabel("RESTAURANT", x, 2.3, z, "cafe"), venueId: id
+      ...(airport.terminalPaths.cafeLabel ? [{...createLabel("CAFÉ", ...airport.terminalPaths.cafeLabel, "cafe"), venueId: "cafe"}] : []),
+      ...airport.terminalPaths.restaurantLabels.map(({id, x, z, label}) => ({
+        ...createLabel(label.toUpperCase(), x, 2.3, z, "cafe"), venueId: id
       })),
       ...(sharedSeats.length ? [createLabel("SHARED SEATS", sharedSeats[0].position[0], 1, sharedSeats[0].position[2], "sharedSeats")] : []),
       ...(restroomLabel ? [createLabel("TOILETS", ...restroomLabel)] : []),
@@ -1210,8 +1210,13 @@
     return Math.round((state.luggage.claimStats.creditWaitSeconds ?? 0) / secondsPerMinute * baggageCreditPerPassengerMinute);
   }
 
-  function treasuryBalance() {
-    return state.cash - baseOperatingCost() - staffingCost("checkIn") - staffingCost("security") - baggageServiceCredits();
+  function concessionReport() {
+    return passengerFlow.concessionReport(flow, state.now, secondsPerMinute);
+  }
+
+  function treasuryBalance(concessions = concessionReport()) {
+    return state.cash + concessions.sales - concessions.costs
+      - baseOperatingCost() - staffingCost("checkIn") - staffingCost("security") - baggageServiceCredits();
   }
 
   function paintBaggageClaim({carousels, waiting, canPrioritise, claimPriority}, complete) {
@@ -1249,7 +1254,8 @@
       Math.floor((occupancy.security.length - 38) / 16) - Math.ceil(state.missedPassengers / 5) - Math.floor(state.delayMinutes / 5));
     const baggageLoss = Math.min(maxBaggageSatisfactionLoss,
       Math.ceil(state.luggage.claimStats.delayedPassengers / baggageDelaysPerSatisfactionPoint));
-    return Math.max(55, base - baggageLoss);
+    const amenities = passengerFlow.amenityReport(flow)?.points ?? 0;
+    return Math.max(55, Math.min(100, base - baggageLoss + amenities));
   }
 
   function closingSatisfaction() {
@@ -1425,7 +1431,7 @@
         count.hidden = flow.entrance.length === 0;
         count.textContent = flow.entrance.length;
       } else if (section === "cafe") {
-        count.textContent = occupancy.cafe.filter(({person}) => person.spot?.venueId === venueId).length;
+        count.textContent = occupancy.cafe.filter(({person}) => (person.spot?.venueId ?? "cafe") === venueId).length;
       } else if (count) {
         count.textContent = occupancy[section].length;
       }
@@ -1922,6 +1928,40 @@
     }
   }
 
+  function paintConcessions(venues) {
+    $("#report-concessions").hidden = !venues.length;
+    const body = $("#report-concession-venues");
+    body.replaceChildren();
+    for (const {label, visits, purchases, sales, costs} of venues) {
+      const row = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = label;
+      const count = document.createElement("span");
+      count.textContent = visits + (visits === 1 ? " visit" : " visits");
+      name.append(count);
+      row.append(name);
+      for (const value of [purchases, currency.format(sales), currency.format(costs), currency.format(sales - costs)]) {
+        row.insertCell().textContent = value;
+      }
+      row.lastElementChild.toggleAttribute("data-loss", sales < costs);
+    }
+  }
+
+  function paintAmenities() {
+    const amenities = passengerFlow.amenityReport(flow);
+    $("#report-amenities").hidden = !amenities;
+    if (!amenities) return;
+    const {seating, dining, shopping, restroomGuests, restroomRequests, decor, points} = amenities;
+    $("#report-amenity-stats").innerHTML =
+      stat("Satisfaction contribution", (points > 0 ? "+" : "") + points + (Math.abs(points) === 1 ? " point" : " points")) +
+      stat("Passengers who found seating", seating) +
+      stat("Restroom requests served", restroomGuests + " / " + restroomRequests) +
+      stat("Passengers who used dining", dining) +
+      stat("Passengers who browsed shops", shopping) +
+      stat("Passengers who saw décor", decor);
+  }
+
   function showShiftReport() {
     if (!nextOpening) return;
     const results = state.results.slice().sort((a, b) => a.due - b.due);
@@ -1939,13 +1979,15 @@
       (cancelled === 1 ? " departure cancelled" : " departures cancelled") : "");
     $("#report-on-time").textContent = onTime + " / " + results.length;
     $("#report-missed").textContent = results.reduce((total, flight) => total + flight.missed, 0);
-    const closingCash = treasuryBalance();
+    const concessions = concessionReport();
+    const closingCash = treasuryBalance(concessions);
     const profit = closingCash - state.openingCash;
     const profitValue = $("#report-profit");
     profitValue.textContent = currency.format(profit);
     profitValue.toggleAttribute("data-loss", profit < 0);
     $("#report-delays").innerHTML = stat("Total departure delay", state.delayMinutes + " min") +
       stat("Final passenger satisfaction", nextOpening.satisfactionHistory.at(-1) + "%");
+    paintAmenities();
     const walk = averageScreenedWalk();
     if (walk) $("#report-delays").innerHTML += stat("Avg. walk from entrance through security", walk);
     const overnightArrivals = state.flights.filter(isOvernightArrival);
@@ -1971,11 +2013,14 @@
         stat("Bags outstanding at shift end", outstandingBags) : "");
     $("#report-finances").innerHTML = stat("Opening treasury", currency.format(state.openingCash)) +
       stat("Flight revenue", currency.format(revenue)) +
+      (concessions.venues.length ? stat("Concession sales", currency.format(concessions.sales)) +
+        stat("Concession operating costs", currency.format(0 - concessions.costs)) : "") +
       stat("Ground handling", currency.format(-handling)) + stat("Base operating costs", currency.format(0 - baseOperatingCost())) +
       stat("Extra check-in staffing", currency.format(0 - checkIn)) +
       stat("Extra security staffing", currency.format(0 - security)) + stat("Late takeoff fines", currency.format(0 - fines)) +
       stat("Baggage service credits", currency.format(0 - baggageServiceCredits())) +
       stat("Closing treasury", currency.format(closingCash));
+    paintConcessions(concessions.venues);
     $("#report-flights").innerHTML = results.map(({id, destination, due, takeoff, missed, fine}) => {
       const fineLabel = fine ? " · " + currency.format(fine) + " fine" : "";
       const lateLabel = takeoff > due ? '<span class="report-late">+' + (takeoff - due) + ' min' + fineLabel + '</span>' : "";
