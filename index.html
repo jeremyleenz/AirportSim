@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101b21">
   <title>Airport Ops — Airport Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=79">
-  <script defer src="renderer.js?v=7"></script>
+  <link rel="stylesheet" href="styles.css?v=80">
+  <script defer src="renderer.js?v=8"></script>
   <script defer src="layout.js?v=65"></script>
-  <script defer src="airport.js?v=74"></script>
+  <script defer src="airport.js?v=75"></script>
   <script defer src="passengers.js?v=71"></script>
   <script defer src="baggage.js?v=27"></script>
-  <script defer src="terminal-planner.js?v=51"></script>
-  <script defer src="game.js?v=138"></script>
+  <script defer src="terminal-planner.js?v=52"></script>
+  <script defer src="game.js?v=139"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -23,6 +23,7 @@
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="rotate-view-left-icon" viewBox="0 0 24 24"><use href="#tool-rotate" transform="translate(24 0) scale(-1 1)"/></symbol>
     <symbol id="focus" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="2"/></symbol>
     <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z" fill="currentColor"/></symbol>
@@ -89,6 +90,8 @@
         <div class="zoom-group">
           <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg class="icon"><use href="#plus"/></svg></button>
           <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg class="icon"><use href="#minus"/></svg></button>
+          <button type="button" id="rotate-view-left" title="Rotate camera left 90° (Q)" aria-label="Rotate camera left 90°" aria-keyshortcuts="Q"><svg class="icon" aria-hidden="true"><use href="#rotate-view-left-icon"/></svg></button>
+          <button type="button" id="rotate-view-right" title="Rotate camera right 90° (E)" aria-label="Rotate camera right 90°" aria-keyshortcuts="E"><svg class="icon" aria-hidden="true"><use href="#tool-rotate"/></svg></button>
           <button type="button" id="planner-terminal" title="Zoom to terminal" aria-label="Zoom to terminal" hidden><svg class="icon" aria-hidden="true"><use href="#terminal"/></svg></button>
           <button id="reset-view" title="Fit airport in view" aria-label="Fit airport in view"><svg class="icon"><use href="#focus"/></svg></button>
         </div>

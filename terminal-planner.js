@@ -3,7 +3,7 @@
 function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
   const {starter, withUpgrades, planningItems, placementArea, placementProblem, movePlacement, constructionCost, partitionAxis, resizePartition,
     upgrades: capacityUpgrades, equipment, layoutAdditions, repeatableAdditions, capacityIds, gateLayoutsForSeats, gateLounges,
-    cafeLayouts, restaurantLayouts, accessDoorAtEdge, accessDoorWidths, accessDoorGaps, wallSpanSections} = airportLayouts;
+    cafeLayouts, restaurantLayouts, accessDoorAtEdge, accessDoorWidths, accessDoorGaps, wallSpanSections, rotateOffset} = airportLayouts;
   const {Mesh} = world;
   const control = id => panel.querySelector("#planner-" + id);
   const inspector = control("inspector"), catalogue = control("catalogue"), gateLayouts = control("gate-layouts");
@@ -70,7 +70,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     panel.querySelector("#planner-opening").textContent = dayLabel;
     panel.hidden = false;
     canvas.tabIndex = 0;
-    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown R D Delete B W X Escape Control+Z Control+Shift+Z");
+    canvas.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight ArrowUp ArrowDown Q E R D Delete B W X Escape Control+Z Control+Shift+Z");
     paint();
   }
 
@@ -358,7 +358,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
 
   function wallTop(item) {
     if (item.type === "partition") return floor + (item.screen ? .78 : 1.19);
-    return floor + (item.turn === 2 || item.turn === 1 ? .76 : item.turn === 0 ? 2.64 : 2.56);
+    return floor + exteriorWallHeight(item.turn, true, renderer.view.turn) + .04;
   }
 
   function positionHandles(item) {
@@ -1372,6 +1372,10 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     if (grab && pointer) updatePointer(pointer, true);
   }
 
+  function cameraTurned() {
+    pan(canvas.matches(":hover") ? lastPointer : null);
+  }
+
   function hover(point) {
     if (grab) updatePointer(point);
     else if (wallTool?.resize) previewResize(point);
@@ -1628,10 +1632,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       revealKeyboardSelection();
       return;
     }
-    const moves = {ArrowLeft: [-gridStepX, 0], ArrowRight: [gridStepX, 0], ArrowUp: [0, -gridStepZ], ArrowDown: [0, gridStepZ]};
+    const moves = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
     if (!selected || !Object.hasOwn(moves, event.key) || grab || wallTool || ["partition", "door"].includes(selected.type)) return;
     event.preventDefault();
-    const [dx, dz] = moves[event.key], {x, z} = selected;
+    const [stepX, stepZ] = rotateOffset(...moves[event.key], renderer.view.turn);
+    const dx = stepX * gridStepX, dz = stepZ * gridStepZ, {x, z} = selected;
     if (selected.type === "accessDoor") {
       const target = accessDoorTarget({x: x + dx, z: z + dz});
       if (!target || target.x === x && target.z === z && target.edgeId === selected.edgeId) return;
@@ -1683,6 +1688,6 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     paint("Layout saved for the next shift.");
     control("title").focus();
   });
-  return {load, close, requestClose, focusTerminal, capacityOption, guideCapacity, fit, draw, tap, hover, clearHover, pan, cancelPlacement,
+  return {load, close, requestClose, focusTerminal, capacityOption, guideCapacity, fit, draw, tap, hover, clearHover, pan, cameraTurned, cancelPlacement,
     beginWingDrag, dragWing, endWingDrag, cancelWingDrag};
 }

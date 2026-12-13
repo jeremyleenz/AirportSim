@@ -1,5 +1,11 @@
 "use strict";
 
+function exteriorWallHeight(side, editing, cameraTurn) {
+  const relative = (side - cameraTurn + 4) % 4;
+  if (relative === 2 || (relative === 1 && editing)) return .72;
+  return side === 0 ? 2.6 : 2.52;
+}
+
 function createAirport(layout, {legacySortingBelt = false} = {}) {
   const {Mesh} = world;
   const {airfield} = layout;
@@ -771,20 +777,32 @@ function createAirport(layout, {legacySortingBelt = false} = {}) {
     for (const edge of layout.perimeter) {
       const {id, turn, fixed, spans} = edge;
       const alongX = !(turn % 2);
-      const shell = new Mesh();
-      objects.push({mesh: shell, stationId: id, stationEquipment: true});
       const gaps = accessDoorGaps(layout, id);
+      const lintels = [];
       for (const gate of gates.filter(gate => airportLayouts.gateWall(layout, gate)?.id === id)) {
         const [x, , z] = bridgePath(gate)[0];
         const at = alongX ? x : z;
         gaps.push([at - .72, at + .72]);
-        shell.box(x, floor + 1.05, z, alongX ? 1.54 : .24, .19, alongX ? .24 : 1.54, pale);
+        lintels.push([x, z]);
       }
-      const height = turn === 2 || (turn === 1 && editing) ? .72 : turn === 0 ? 2.6 : 2.52;
-      for (const [start, end] of wallSpanSections(spans, gaps)) {
-        const middle = (start + end) / 2;
-        wall(shell, alongX ? middle : fixed, alongX ? fixed : middle, end - start, alongX, height);
-      }
+      const sections = wallSpanSections(spans, gaps);
+      const variants = new Map();
+      const byTurn = Array.from({length: 4}, (_, cameraTurn) => {
+        const height = exteriorWallHeight(turn, editing, cameraTurn);
+        if (!variants.has(height)) {
+          const mesh = new Mesh();
+          for (const [x, z] of lintels) {
+            mesh.box(x, floor + 1.05, z, alongX ? 1.54 : .24, .19, alongX ? .24 : 1.54, pale);
+          }
+          for (const [start, end] of sections) {
+            const middle = (start + end) / 2;
+            wall(mesh, alongX ? middle : fixed, alongX ? fixed : middle, end - start, alongX, height);
+          }
+          variants.set(height, {mesh, stationId: id, stationEquipment: true});
+        }
+        return variants.get(height);
+      });
+      objects.push({...byTurn[0], cameraVariants: byTurn});
     }
 
     return objects;

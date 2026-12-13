@@ -2079,7 +2079,8 @@
   function closePlanner() {
     terminalPlanner.close();
     game.removeAttribute("data-layout-mode");
-    Object.assign(renderer.view, previousMapView.camera);
+    const {x, y, zoom, turn} = previousMapView.camera;
+    Object.assign(renderer.view, {x, y, zoom, turn});
     showMobileView(previousMapView.mobile);
     $("#reset-view").setAttribute("aria-label", "Fit airport in view");
     if (report.contains(plannerOpener)) showShiftReport();
@@ -2089,8 +2090,7 @@
   function openPlanner(opener) {
     if (!nextOpening || !plannerPanel.hidden || !renderer) return;
     plannerOpener = opener;
-    const {x, y, zoom} = renderer.view;
-    previousMapView = {camera: {x, y, zoom}, mobile: game.dataset.mobileView};
+    previousMapView = {camera: {...renderer.view}, mobile: game.dataset.mobileView};
     game.setAttribute("data-layout-mode", "");
     canvas.removeAttribute("data-aircraft-hover");
     if (report.open) report.close();
@@ -2556,13 +2556,34 @@
     else if (renderer) {
       if (airport.mapBounds) renderer.fit(airport.mapBounds);
       else Object.assign(renderer.view, {zoom: fittedZoom, x: 0, y: 0});
-      const {x, y, zoom} = renderer.view;
-      fittedView = {x, y, zoom};
+      fittedView = {...renderer.view};
     }
+    requestDraw = true;
+  }
+  function isFitted(view) {
+    return view?.zoom === fittedView.zoom && view.x === fittedView.x && view.y === fittedView.y && view.turn === fittedView.turn;
+  }
+  function turnCamera(step) {
+    if (!renderer || (mobileLayout.matches && game.dataset.mobileView === "operations")) return;
+    const editing = !plannerPanel.hidden;
+    const airportView = editing ? previousMapView.camera : renderer.view;
+    const wasFitted = isFitted(airportView);
+    renderer.turnCamera(step);
+    if (editing) {
+      renderer.turnCamera(step, airportView);
+      terminalPlanner.cameraTurned();
+    }
+    if (wasFitted) fittedView = {...airportView};
+    canvas.removeAttribute("data-aircraft-hover");
     requestDraw = true;
   }
   $("#zoom-in").addEventListener("click", () => zoom(1.22));
   $("#zoom-out").addEventListener("click", () => zoom(1 / 1.22));
+  for (const [id, step] of [["rotate-view-left", -1], ["rotate-view-right", 1]]) {
+    const button = $("#" + id);
+    button.disabled = !renderer;
+    button.addEventListener("click", () => turnCamera(step));
+  }
   $("#reset-view").addEventListener("click", fit);
   if (renderer) {
     const pointers = new Map();
@@ -2696,14 +2717,20 @@
     if (event.key === "+" || event.key === "=") zoom(1.22);
     if (event.key === "-") zoom(1 / 1.22);
     if (event.key === "0") fit();
+    const key = event.key.toLowerCase();
+    if (!$("#planner-discard").open && !event.target.isContentEditable &&
+        !["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName) && (key === "q" || key === "e")) {
+      event.preventDefault();
+      turnCamera(key === "q" ? -1 : 1);
+    }
   });
   let fittedZoom = mapFitZoom();
-  let fittedView = {x: 0, y: 0, zoom: fittedZoom};
+  let fittedView = {x: 0, y: 0, zoom: fittedZoom, turn: 0};
   let requestDraw = true;
   let lastFrame = performance.now(), lastPaint = 0, lastDraw = 0;
   window.addEventListener("resize", () => {
     const {view} = renderer ?? {};
-    const wasFitted = view?.zoom === fittedView.zoom && view.x === fittedView.x && view.y === fittedView.y;
+    const wasFitted = isFitted(view);
     fittedZoom = mapFitZoom();
     if (!plannerPanel.hidden || wasFitted) fit();
     else if (view?.zoom > maxMapZoom()) zoom(1);

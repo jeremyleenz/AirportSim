@@ -85,6 +85,10 @@ const world = (() => {
   const cameraX = unit([1, 0, 1]);
   const cameraZ = unit([-1, 1, 1]);
   const cameraY = cross(cameraZ, cameraX);
+  const cameraAxes = [[cameraX, cameraY, cameraZ]];
+  for (let turn = 1; turn < 4; turn++) {
+    cameraAxes.push(cameraAxes[turn - 1].map(([x, y, z]) => [z, y, -x]));
+  }
   const lightZ = unit([-0.48, 1, -0.69]);
   const lightX = unit(cross([0, 1, 0], lightZ));
   const lightY = cross(lightZ, lightX);
@@ -100,11 +104,11 @@ const world = (() => {
     };
   }
 
-  function rayDepth(object, origin, minimumDepth) {
+  function rayDepth(object, origin, forward, minimumDepth) {
     const {mesh, x = 0, y = 0, z = 0} = object;
     const inverseRotation = inverseModelRotation(object);
     const start = inverseRotation(subtract(origin, [x, y, z]));
-    const direction = inverseRotation(cameraZ);
+    const direction = inverseRotation(forward);
     const {data} = mesh;
     let bounds = pickBounds.get(mesh);
     if (!bounds) {
@@ -286,7 +290,7 @@ const world = (() => {
 
     return (objects, view) => {
       const halfW = view.width / (2 * view.scale), halfH = view.height / (2 * view.scale);
-      const viewMatrix = matrix(cameraX, cameraY, cameraZ, halfW, halfH,
+      const viewMatrix = matrix(...cameraAxes[view.turn], halfW, halfH,
         -.01 + 2 * view.x / view.width, -.02 - 2 * view.y / view.height);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
@@ -324,12 +328,13 @@ const world = (() => {
     function drawObject(object, view, width, height, density) {
       if (object.pickOnly) return;
       const unrotate = inverseModelRotation(object);
-      const right = unrotate(cameraX), down = unrotate(cameraY).map(value => -value);
-      const forward = unrotate(cameraZ), sunlight = unrotate(lightZ), up = unrotate([0, 1, 0]);
+      const [rightAxis, upAxis, forwardAxis] = cameraAxes[view.turn];
+      const right = unrotate(rightAxis), down = unrotate(upAxis).map(value => -value);
+      const forward = unrotate(forwardAxis), sunlight = unrotate(lightZ), up = unrotate([0, 1, 0]);
       const position = [object.x || 0, object.y || 0, object.z || 0];
-      const left = (view.width * .495 + view.x + dot(cameraX, position) * view.scale) * density;
-      const top = (view.height * .51 + view.y - dot(cameraY, position) * view.scale) * density;
-      const originDepth = dot(cameraZ, position);
+      const left = (view.width * .495 + view.x + dot(rightAxis, position) * view.scale) * density;
+      const top = (view.height * .51 + view.y - dot(upAxis, position) * view.scale) * density;
+      const originDepth = dot(forwardAxis, position);
       const scale = view.scale * density;
       const {data} = object.mesh;
       for (let i = 0; i < data.length; i += 27) {
@@ -409,7 +414,7 @@ const world = (() => {
   function createRenderer(canvas) {
     const gl = canvas.getContext("webgl2", {antialias: true, alpha: false});
     const drawScene = gl ? createWebGLRenderer(canvas, gl) : createSoftwareRenderer(canvas);
-    const view = {zoom: 1, x: 0, y: 0, scale: 1, width: 1, height: 1};
+    const view = {zoom: 1, x: 0, y: 0, turn: 0, scale: 1, width: 1, height: 1};
     let renderedObjects = [];
     let renderedView = {...view};
     function resize() {
@@ -425,18 +430,18 @@ const world = (() => {
       Object.assign(view, {width, height, scale: Math.min(width / 151, height / 89) * view.zoom});
     }
 
-    function project(x, y, z) {
+    function project(x, y, z, camera = view) {
       const point = [x, y, z];
-      return [view.width * .495 + view.x + dot(cameraX, point) * view.scale,
-        view.height * .51 + view.y - dot(cameraY, point) * view.scale];
+      const [right, up] = cameraAxes[camera.turn];
+      return [camera.width * .495 + camera.x + dot(right, point) * camera.scale,
+        camera.height * .51 + camera.y - dot(up, point) * camera.scale];
     }
 
     function projectBounds(object) {
       const {mesh, x = 0, y = 0, z = 0} = object;
       const [screenX, screenY] = project(x, y, z);
       const inverseRotation = inverseModelRotation(object);
-      const rightAxis = inverseRotation(cameraX);
-      const upAxis = inverseRotation(cameraY);
+      const [rightAxis, upAxis] = cameraAxes[view.turn].map(inverseRotation);
       const {data} = mesh;
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
       for (let i = 0; i < data.length; i += 9) {
@@ -454,22 +459,37 @@ const world = (() => {
     function rayOrigin(x, y, view) {
       const horizontal = (x - view.width * .495 - view.x) / view.scale;
       const vertical = (view.height * .51 + view.y - y) / view.scale;
-      return cameraX.map((value, i) => horizontal * value + vertical * cameraY[i]);
+      const [right, up] = cameraAxes[view.turn];
+      return right.map((value, i) => horizontal * value + vertical * up[i]);
     }
 
-    function pointOnPlane(x, y, height) {
+    function pointOnPlane(x, y, height, camera = view) {
       // Placement follows the camera even between a pan event and the next frame.
-      const origin = rayOrigin(x, y, view);
-      const depth = (height - origin[1]) / cameraZ[1];
-      return origin.map((value, i) => value + depth * cameraZ[i]);
+      const origin = rayOrigin(x, y, camera);
+      const forward = cameraAxes[camera.turn][2];
+      const depth = (height - origin[1]) / forward[1];
+      return origin.map((value, i) => value + depth * forward[i]);
+    }
+
+    function turnCamera(step, camera = view) {
+      if (camera === view) resize();
+      const x = camera.width / 2, y = camera.height / 2;
+      const anchor = camera.scale && pointOnPlane(x, y, 0, camera);
+      camera.turn = (camera.turn + step + 4) % 4;
+      if (anchor) {
+        const [nextX, nextY] = project(...anchor, camera);
+        camera.x += x - nextX;
+        camera.y += y - nextY;
+      }
     }
 
     function pickObject(x, y, key) {
       const origin = rayOrigin(x, y, renderedView);
+      const forward = cameraAxes[renderedView.turn][2];
       let hit, depth = -Infinity;
       for (const object of renderedObjects) {
         if (!object[key]) continue;
-        const candidate = rayDepth(object, origin, depth);
+        const candidate = rayDepth(object, origin, forward, depth);
         if (candidate > depth) {
           hit = object[key];
           depth = candidate;
@@ -477,18 +497,19 @@ const world = (() => {
       }
       if (!hit) return null;
       if (renderedObjects.some(object => !object[key] && !object.guide && !object.pickOnly &&
-        rayDepth(object, origin, depth) > depth)) return null;
+        rayDepth(object, origin, forward, depth) > depth)) return null;
       return hit;
     }
 
     function render(objects, focus, staticCount = 0) {
       resize();
       if (focus) {
-        view.x = -dot(cameraX, focus) * view.scale;
-        view.y = dot(cameraY, focus) * view.scale;
+        const [right, up] = cameraAxes[view.turn];
+        view.x = -dot(right, focus) * view.scale;
+        view.y = dot(up, focus) * view.scale;
       }
-      drawScene(objects, view, staticCount);
-      renderedObjects = objects;
+      renderedObjects = view.turn ? objects.map(object => object.cameraVariants?.[view.turn] ?? object) : objects;
+      drawScene(renderedObjects, view, staticCount);
       renderedView = {...view};
     }
 
@@ -498,11 +519,12 @@ const world = (() => {
       const scale = Math.min(width * .88 / (span * cameraX[0]), height * .84 / (span * cameraY[0] + 12));
       view.zoom = scale / Math.min(width / 151, height / 89);
       const centre = [(left + right) / 2, 1, (back + front) / 2];
-      view.x = -dot(cameraX, centre) * scale;
-      view.y = dot(cameraY, centre) * scale;
+      const [horizontal, vertical] = cameraAxes[view.turn];
+      view.x = -dot(horizontal, centre) * scale;
+      view.y = dot(vertical, centre) * scale;
     }
 
-    return {view, render, project, projectBounds, pointOnPlane, fit,
+    return {view, render, project, projectBounds, pointOnPlane, fit, turnCamera,
       pickAircraft: (x, y) => pickObject(x, y, "flightId"), pickStation: (x, y) => pickObject(x, y, "stationId")};
   }
 

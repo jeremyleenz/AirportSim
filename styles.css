@@ -657,7 +657,10 @@ body:has(.game[data-layout-mode]) .topbar { display: none; }
 }
 @media (max-height: 520px) {
   .game[data-layout-mode] .map-controls { top: 85px; right: 10px; bottom: auto; left: auto; }
-  .game[data-layout-mode] .zoom-group { flex-direction: column; }
+  .game[data-layout-mode] .zoom-group { display: grid; grid-template-columns: repeat(2, auto); }
+  #planner-funds { right: 120px; }
+  #planner-security-warning { max-width: calc(100% - 128px); }
+  #planner-capacity-goal { width: min(300px, calc(100% - 128px)); }
   .planner-bottom { gap: 4px; bottom: 4px; }
   #planner-tray { padding: 4px 8px; max-height: calc(100dvh - 158px); overflow: auto; }
   .planner-tile img { height: 42px; }
