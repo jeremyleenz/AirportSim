@@ -4,7 +4,7 @@ Start with a small airport and give players time to learn its operations. Airpor
 
 ## 1. Start with a smaller airport (complete for MVP)
 
-The compact starter terminal has two gates, one baggage carousel, two check-in counters, and two security lanes. One counter and one lane are staffed at opening. Players can open the second of each as queues build.
+The compact starter terminal has two gates, one baggage carousel, two check-in counters, and two security lanes. One counter and one lane are staffed at opening. Players can open the second of each as queues build. A clear aisle runs from the entrance across the front of the queues. The terminal starts with shared seating and two toilet stalls, with space for players to build their first concession.
 
 Day 1 starts with one overnight aircraft and a free gate for the first inbound. Early flights are staggered so players can handle an arrival and a departure before more turnarounds overlap. The base timetable cycles through a standard day, a lunchtime rush, and a late-afternoon rush. The first two takeoff times stay fixed.
 

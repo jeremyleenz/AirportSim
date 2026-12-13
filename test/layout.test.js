@@ -24,6 +24,45 @@ function plan(upgrades, placements) {
   return {upgrades, placements, layout: withUpgrades(upgrades, {placements})};
 }
 
+test("new openings restore the compact terminal and leave clear room at the entrance", () => {
+  const placements = airportLayouts.newGamePlacements();
+  const restored = readPlacements({}, placements);
+  assert.deepEqual(restored, placements);
+  const layout = withUpgrades({}, {placements: restored});
+  const airport = createAirport(layout);
+  assert.equal(layout.cafe.removed, true);
+  assert.equal(layout.restroomStalls.length, 2);
+  assert.equal(layout.baggageClaim.carousels.length, 1);
+  const betweenGates = airport.terminalPaths.sharedSeats.filter(({position: [x, , z]}) => x > -16.35 && x < -8.55 && z < 14.45);
+  assert.equal(betweenGates.length, 9);
+  assert.ok(layout.gates.every(gate => airport.terminalPaths.loungeSeats(gate).length === 12));
+  const {floor, terminalPaths: paths} = airport;
+  const aisleZ = paths.entrance.z - 1.3;
+  assert.ok(paths.walkingMap.direct([-12.4, floor, aisleZ], [12, floor, aisleZ]));
+  for (const type of ["checkIn", "security"]) {
+    const front = Math.max(...paths[type].banks.map(bank => bank.front ?? paths[type].front));
+    const markerEnd = front + (paths.queueRows - 1) * paths.queueSpacing + 1.105;
+    assert.ok(paths.entrance.z - markerEnd >= 2.4);
+  }
+  assert.equal(withUpgrades({}).cafe.removed, undefined);
+  assert.notEqual(airportLayouts.newGamePlacements().cafe, placements.cafe);
+});
+
+test("a new airport pays for its first café and for additional café capacity", () => {
+  const placements = airportLayouts.newGamePlacements();
+  const compact = {...placements, cafe: {...placements.cafe, removed: false}};
+  assert.equal(placementProblem(plan({}, compact).layout), "");
+  assert.equal(constructionCost(plan({}, placements), plan({}, compact)), 9000);
+  assert.equal(constructionCost(plan({}, compact), plan({}, {...compact, cafe: {...compact.cafe, x: -25}})), 0);
+  const enlarged = {...compact, "wall-west": {x: -38.55, z: 18}};
+  const standard = {...enlarged, cafe: {...enlarged.cafe, x: -26, z: 20.3, seating: "standard"}};
+  assert.equal(placementProblem(plan({}, standard).layout), "");
+  assert.equal(constructionCost(plan({}, enlarged), plan({}, standard)), 4000);
+  const oldCafe = {cafe: {x: -25, z: 22.9, removed: true}};
+  const restoredCafe = {cafe: {...oldCafe.cafe, removed: false}};
+  assert.equal(constructionCost(plan({}, oldCafe), plan({}, restoredCafe)), 0);
+});
+
 test("saved desks from the first planner keep their exact world positions", () => {
   const saved = {"check-in-1": {x: 3.38, z: 21.48}, "security-1": {x: -9.15, z: 20.7}};
   const restored = readPlacements({}, saved);
@@ -981,6 +1020,33 @@ test("concession sales require a completed visit and are limited to one purchase
   assert.equal(report("cafe", 26).visits, 1);
   assert.equal(report("cafe", 26).purchases, 0);
   assert.equal(passengers.concessionReport(flow, 26, 3.4).sales, report("retail-kiosk", 26).sales);
+});
+
+test("passengers waiting to join a boarding line stay in the queue when a shop is available", () => {
+  const placements = {...airportLayouts.newGamePlacements(), "unit-shop-1": {x: -24, z: 20, walkIn: true}};
+  const airport = createAirport(withUpgrades({}, {placements}));
+  const passengers = createPassengerFlow(airport);
+  const flow = passengers.create();
+  const [person] = passengers.manifest(1, 0, 0);
+  const flight = {manifest: [person], gate: 0, stage: "parked", boardingAt: 600};
+  const queue = flow.boarding[0];
+  const shop = flow.cafe.find(spot => spot.venueId === "unit-shop-1" && spot.airsideGates.includes(0));
+  assert.ok(shop);
+  Object.assign(person, {zone: "gate", position: queue.points[1], restroomAt: Infinity});
+  queue.approaching.push({person, offset: queue.offsets[1]});
+
+  passengers.advance([flight], flow, 1, .1, () => {});
+  assert.equal(person.zone, "gateQueue");
+  assert.equal(person.cafeUntil, undefined);
+  assert.equal(queue.line[0].person, person);
+
+  // A saved passenger whose shop route was overwritten releases the reservation and keeps boarding.
+  Object.assign(person, {spot: shop, cafeUntil: 20});
+  shop.owner = person;
+  passengers.advance([flight], flow, 2, .1, () => {});
+  assert.equal(person.zone, "gateQueue");
+  assert.equal(person.cafeUntil, undefined);
+  assert.equal(shop.owner, null);
 });
 
 test("seating, visible sculptures, and restroom access affect the amenity report through passenger use", () => {

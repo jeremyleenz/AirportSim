@@ -229,7 +229,11 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
       return true;
     });
     const restores = removedEquipment().map(item => [item.id, {label: item.label, price: 0}]);
-    if (draft.layout.cafe.removed) amenities.unshift(["cafe", {label: "Café", price: 0}]);
+    const {cafe} = draft.layout;
+    if (cafe.removed) {
+      const price = cafe.purchasable && applied.layout.cafe.removed ? cafeLayouts.compact.price : 0;
+      amenities.unshift(["cafe", {label: cafe.purchasable ? "Café · Compact" : "Café", price}]);
+    }
     const offers = Object.entries(equipment).filter(([type]) => type !== "cafe" && !types.has(type))
       .flatMap(([type, offer]) => type === "restaurant" ? [
         ["unit-restaurant", {...offer, label: "Restaurant · Standard"}],
@@ -269,7 +273,8 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     const locations = {...old, [id]: {x: 0, z: key === "tree" || equipment[type]?.type === "grounds" ? 49 : 14}};
     if (type === "restaurant") locations[id].seating = compactRestaurant ? "compact" : "standard";
     if ((layoutAdditions[key] ?? equipment[type])?.type === "shop") locations[id].walkIn = true;
-    if (id === "cafe") locations.cafe = {...old.cafe, removed: false};
+    if (id === "cafe") locations.cafe = {...old.cafe, removed: false,
+      seating: old.cafe?.purchasable ? "compact" : old.cafe?.seating};
     if (id === "extra-restrooms") {
       for (const child of [id + "-stall-1", id + "-stall-2"]) delete locations[child];
     }
@@ -1562,7 +1567,7 @@ function createTerminalPlanner(panel, canvas, renderer, save, requestRender) {
     }
     for (const patch of draft.layout.floors) delete placements[patch.id];
     if (placements["extra-restrooms"]) placements["extra-restrooms"] = {...placements["extra-restrooms"], removed: true};
-    if (placements["wall-screening"]) placements["wall-screening"].baseZ = draft.layout.security.checkpointZ;
+    if (placements["wall-screening"]) placements["wall-screening"] = {...placements["wall-screening"], baseZ: draft.layout.security.checkpointZ};
     category = "terminal";
     commit(plan(draft.upgrades, placements), null, "Interior cleared. Undo to restore it or open Build to start again.");
   });

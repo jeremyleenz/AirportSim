@@ -69,6 +69,46 @@ const airportLayouts = (() => {
     sharedBenches: regional.sharedBenches.map(bench =>
       bench.x > 0 ? {...bench, x: -12.5} : {...bench, x: -36, aisleX: -34.42})
   };
+
+  // New openings use ordinary planner placements so the starting terminal can be rebuilt in play.
+  function newGamePlacements() {
+    return {
+      "wall-west": {x: -31.35, z: 18},
+      "wall-east": {x: 26.05, z: 18},
+      "wall-front": {x: 0, z: 28.71},
+      "terminal-entrance": {x: 0, z: 28.71, edgeId: "wall-front", width: 4.8},
+      "arrivals-exit": {x: 14.5, z: 28.71, edgeId: "wall-front", width: 2.25},
+      "wall-screening": {x: 0, z: 18.8},
+      "check-in-1": {x: 3.45, z: 20.55},
+      "check-in-2": {x: 7.05, z: 20.55},
+      "security-1": {x: -6.75, z: 18.8},
+      "security-2": {x: -3.15, z: 18.8},
+      A01: {x: -23.35, z: -4.75, edgeId: "wall-back", seating: "compact"},
+      A02: {x: 0, z: -4.75, edgeId: "wall-back", seating: "compact"},
+      "carousel-1": {x: 15.4, z: 19.3},
+      "claim-seats-1-1": {x: 20.55, z: 25.8},
+      "claim-seats-2-1": {x: 19.2, z: 26.6, removed: true},
+      "concourse-restrooms-stall-1": {x: 14.725, z: 11.42, removed: true},
+      "concourse-restrooms-stall-4": {x: 23.275, z: 11.42, removed: true},
+      cafe: {x: -24, z: 20.4, seating: "compact", removed: true, purchasable: true},
+      "shared-bench-1": {x: -25.8, z: 27.26, turn: 2},
+      "shared-bench-2": {x: -21.9, z: 27.26, turn: 2},
+      "shared-bench-3": {x: -36, z: 13.75, removed: true},
+      "shared-bench-4": {x: -12.45, z: 9.45},
+      "shared-bench-5": {x: -12.45, z: 11.6},
+      "shared-bench-6": {x: -12.45, z: 13.55},
+      "lobby-bench": {x: 21.25, z: 14.08, removed: true},
+      "plant-west-entrance": {x: -29.85, z: 27.26},
+      "plant-arrivals": {x: 24.95, z: 16},
+      "plant-toilets-1": {x: 23.6, z: 14.08, removed: true},
+      "plant-concourse": {x: 11.25, z: 9.35},
+      "unit-planter-1": {x: -18.7, z: 27.26, turn: 2},
+      "floor-1": {x: -30.55, z: 24.31, endX: -17.3, endZ: 28.41, material: "carpet"},
+      "floor-2": {x: -12.85, z: 26.34, endX: 12.5, endZ: 28.46, material: "tile"},
+      "floor-3": {x: 13.02, z: 15.07, endX: 25.87, endZ: 28.43, material: "tile"},
+      "floor-4": {x: -16.35, z: 8.39, endX: -8.55, endZ: 14.45, material: "carpet"}
+    };
+  }
   const carouselX = starter.baggageClaim.carousels[0].x;
   const insetTerminal = {
     ...starter.terminal, right: 50.25, securityEndX: 12.55
@@ -123,8 +163,8 @@ const airportLayouts = (() => {
     open: {left: -7.65, right: .95, benches: []}
   };
   const cafeLayouts = {
-    standard: {width: 19.5, depth: 7.7, tables: 5, counterWidth: 8},
-    compact: {width: 9.2, depth: 7.7, tables: 3, counterWidth: 5}
+    standard: {width: 19.5, depth: 7.7, tables: 5, counterWidth: 8, price: 13000},
+    compact: {width: 9.2, depth: 7.7, tables: 3, counterWidth: 5, price: 9000}
   };
   const diningTables = (columns, rows) => rows.flatMap(z => columns.map(x => ({x, z})));
   const restaurantLayouts = {
@@ -610,9 +650,9 @@ const airportLayouts = (() => {
   }
 
   function makeCafe(placements, tables) {
-    const {x, z, turn = 0, seating = "standard", removed} = placements.cafe ?? cafeOrigin;
+    const {x, z, turn = 0, seating = "standard", removed, purchasable} = placements.cafe ?? cafeOrigin;
     const spec = cafeLayouts[seating];
-    const cafe = {id: "cafe", x, z, turn, seating, removed, width: spec.width, depth: spec.depth,
+    const cafe = {id: "cafe", x, z, turn, seating, removed, purchasable, width: spec.width, depth: spec.depth,
       counterWidth: spec.counterWidth, counterX: -spec.width / 2 + spec.counterWidth / 2 + 1.55};
     // Old saves store table coordinates in the original café's world frame.
     cafe.tables = removed ? [] : tables.slice(0, spec.tables).flatMap((table, index) => {
@@ -2273,6 +2313,7 @@ const airportLayouts = (() => {
         continue;
       }
       const type = catalogueUnit(id)?.type;
+      if (id === "cafe" && position.purchasable === true) placements[id].purchasable = true;
       if (position.walkIn === true && (id === "retail-kiosk" || type === "shop")) placements[id].walkIn = true;
       if (id === "taxiway" && position.longitudinal === true) placements[id].longitudinal = true;
       if (id === "A03" && position.standalone === true) placements[id].standalone = true;
@@ -2558,6 +2599,10 @@ const airportLayouts = (() => {
       }
       return cost + (!old || old.removed ? item.price : 0);
     }, 0);
+    const {cafe} = draft.layout;
+    const previousCafe = applied.layout.cafe;
+    const cafeCost = cafe.purchasable && !cafe.removed ? Math.max(0,
+      cafeLayouts[cafe.seating].price - (previousCafe.removed ? 0 : cafeLayouts[previousCafe.seating].price)) : 0;
     const landscaping = Object.entries(draft.placements).reduce((cost, [id, position]) =>
       cost + (planted.test(id) && !position.removed && (!applied.placements[id] || applied.placements[id].removed)
         ? repeatableAdditions[id.split("-")[0]].price : 0), 0);
@@ -2608,7 +2653,7 @@ const airportLayouts = (() => {
     const previousFinishes = visibleFinishes(applied.layout);
     const floors = visibleFinishes(draft.layout).reduce((sum, patch) =>
       sum + newlyCoveredArea(patch, previousFinishes.filter(old => old.material === patch.material)) * finishes[patch.material].price, 0);
-    return Math.round(doors + floors + expansion + purchases + amenities + landscaping + partitions + structural);
+    return Math.round(doors + floors + expansion + purchases + amenities + cafeCost + landscaping + partitions + structural);
   }
 
   function deskExit(x, z, width, walkingAisle = corridorZ) {
@@ -2624,7 +2669,7 @@ const airportLayouts = (() => {
     return [[x + portalOffsetX, checkpointZ - .48], [x + belt.offsetX + .9, exitZ]];
   }
 
-  return {regional, starter, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
+  return {regional, starter, newGamePlacements, upgrades, upgradeSite, withUpgrades, currentGateLayoutRevision,
     queueRows, queueSpacing, gateDoor, gateDesk, nearestGateEdge, gatePosition, gateFootprint, gateBack,
     perimeterWall, resizedExteriorWall, exteriorOwner, wingFromRoom, wingFromWall, snapWingCoordinate, partitionAxis, resizePartition, attachedScreeningLanes, segmentOnFloor, footprintBounds, gateWall, gateAtEdge,
     accessDoorAtEdge, accessDoorPoint, accessDoorWidths, accessDoorMullions, accessDoorGaps, wallSpanSections, accessApproachLength,

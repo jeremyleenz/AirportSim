@@ -6,7 +6,7 @@
   const game = $(".game");
   const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
   const startingCash = 60000;
-  const startingAircraft = [{gate: 0, aircraft: {airline: 0}}];
+  const startingAircraft = [{gate: 0, gateId: "A01", aircraft: {airline: 0}}];
   const saveNamespace = document.documentElement.dataset.saveNamespace;
   const progressKey = "airport-ops-opening-v1" + (saveNamespace ? "-" + saveNamespace : "");
   const debugSkipDay = $("#debug-skip-day");
@@ -315,9 +315,13 @@
     }
   }
 
+  function newGameOpening() {
+    return {day: 1, cash: startingCash, seed: newShiftSeed(), overnightAircraft: startingAircraft, upgrades: {},
+      placements: airportLayouts.newGamePlacements(), contracts: [], satisfactionHistory: []};
+  }
+
   const savedOpening = loadOpening();
-  const {shift: restoredShift, nextOpening: restoredNextOpening, ...opening} = savedOpening ??
-    {day: 1, cash: startingCash, seed: newShiftSeed(), overnightAircraft: startingAircraft, upgrades: {}, contracts: [], satisfactionHistory: []};
+  const {shift: restoredShift, nextOpening: restoredNextOpening, ...opening} = savedOpening ?? newGameOpening();
   let currentOpening = opening;
   let purchasedUpgrades = opening.upgrades;
   // Passengers and bags in a saved shift may already be walking routes through the original A03 layout.
@@ -1874,9 +1878,8 @@
     resetDialog.showModal();
   });
   $("#confirm-reset").addEventListener("click", () => {
-    const opening = {day: 1, cash: startingCash, seed: newShiftSeed(), overnightAircraft: startingAircraft, upgrades: {}};
     // A new checkpoint also prevents tabs from the previous run from saving over the reset.
-    if (!saveOpening(opening)) {
+    if (!saveOpening(newGameOpening())) {
       resetError.textContent = "Couldn’t reset progress. Reload the game and try again. Make sure browser storage is available.";
       return;
     }

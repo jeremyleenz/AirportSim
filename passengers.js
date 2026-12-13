@@ -384,6 +384,10 @@ function createPassengerFlow(airport) {
     return [point(spot.position[0], spot.aisleZ), point(doorX, spot.aisleZ), point(doorX, cafeCorridorZ)];
   }
 
+  function visitingConcession(person) {
+    return person.cafeUntil !== undefined && (person.zone === "cafe" || person.route?.zone === "cafe");
+  }
+
   function leaveCafePath(person) {
     if (person.zone === "cafe") return cafeExit(person.spot);
     const {points, index} = person.route;
@@ -558,6 +562,8 @@ function createPassengerFlow(airport) {
   function startDepartureActivity(person, flight, flow, now) {
     if (person.route || flight.stage === "boarding" || flight.stage === "closing" ||
         !departureWaitingZones.has(person.zone)) return false;
+    const queue = flow.boarding[flight.gate];
+    if (queue?.approaching.some(entry => entry.person === person)) return false;
     const deadline = departureActivityDeadline(person, flight, now);
     return useDepartureRestroom(person, flight, flow, now, deadline) || useDepartureCafe(person, flight, flow, now, deadline);
   }
@@ -621,6 +627,12 @@ function createPassengerFlow(airport) {
       goToGateOrWait(person, flight, flow, now);
     }
     if (person.cafeUntil === undefined) return false;
+    if (!visitingConcession(person)) {
+      // Older saves can have a boarding approach that superseded a concession visit.
+      leaveSpot(person);
+      delete person.cafeUntil;
+      return false;
+    }
     const deadline = departureActivityDeadline(person, flight, now) - cafeReturnTime(flight, person.spot);
     if (flight.stage !== "boarding" && now < Math.min(person.cafeUntil, deadline)) return false;
 
@@ -980,7 +992,7 @@ function createPassengerFlow(airport) {
       return [...(contains(person.position) ? [threshold] : []), entranceApproach(threshold, accessApproachLength)];
     }
     const toExit = arrivalExitPath;
-    if (person.cafeUntil !== undefined) return [...leaveCafePath(person), ...toExit];
+    if (visitingConcession(person)) return [...leaveCafePath(person), ...toExit];
     if (person.restroomVisit) {
       const {exit, leaving, approachIndex} = person.restroomVisit;
       if (!route) return [...exit, ...toExit];
